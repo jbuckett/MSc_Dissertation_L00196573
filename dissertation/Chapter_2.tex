@@ -1,0 +1,278 @@
+\documentclass[main.tex]{subfiles}
+
+\begin{document}
+\chapter{Literature Review}
+This chapter provides the background and literature review for the empirical approach proposed in this research. Section 2.1 presents the background, beginning with an overview of the evolution of facial recognition in law enforcement, followed by a discussion of the key legal and regulatory frameworks in Section 2.2. The chapter then introduces image quality assessment in Section 2.3 and deep learning architectures for facial verification in Section 2.4. Section 2.5 presents the literature review on demographic bias and system reliability, examining recent algorithm audits and fairness models. Section 2.6 synthesises this literature, highlighting both significant contributions and the key gaps that remain to be addressed regarding unconstrained operational environments. Section 2.7 summarises the limitations of existing works as analysed in the preceding sections and outlines the resulting research opportunities to construct a legally compliant, automated evaluation pipeline.
+
+\section{The Evolution of Facial Recognition in Law Enforcement}
+Biometric identification in policing originated over a century ago with manual classification frameworks, most notably Sir Edward Richard Henry’s fingerprint system which categorised fingerprint cards into groupings based on morphological patterns \parencite{henry1900classification}. This framework functioned as a biometric indexing system, allowing police to file and retrieve criminal records by physiological traits rather than relying on alphabetic names.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,keepaspectratio]{\detokenize{figures/extraction from Henry, E. R. (Edward Richard), Sir, 1850-1931 .png}}
+    \caption{Archival illustration from Sir E.R. Henry's foundational text detailing the standardised acquisition of plain fingerprint impressions \parencite{henry1900classification}.}
+    \label{fig:henry_fingerprint}
+\end{figure}
+
+Alphonse Bertillon pioneered the application of anthropometry to law enforcement. The Bertillon system relied on the extraction of eleven anatomical measurements such as head dimensions to construct a unique physiological profile for each individual \parencite{bertillon1889identification}. The system also formalised the acquisition of standardised `mug shots' by mandating that front and profile portraits be captured under strict, lighting and scale conditions \parencite{bertillon1889identification}. This approach to biometric standardisation established the foundation for modern and controlled datasets, which remain critical for benchmarking algorithmic accuracy today.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,keepaspectratio]{\detokenize{figures/extraction from Identification anthropométrique.png}}
+    \caption{Archival excerpt from Bertillon's anthropometric documentation illustrating distinct individuals exhibiting visual similarity (physiognomic resemblance) \parencite{bertillon1889identification}.}
+    \label{fig:bertillon_anthropometrique}
+\end{figure}
+
+Early computational attempts at automating facial identification began in the mid-1960s with Woodrow Bledsoe, who manually recorded the coordinates of facial landmarks to calculate distance vectors between features \parencite{bledsoe1966manmachine_variations}. To circumvent computational hardware limitations of the 1960s, Bledsoe engineered a ``man--machine'' hybrid framework that paired human perceptual processing with computational arithmetic \parencite{bledsoe1966manmachine_variations}. Human operators would manually plot the horizontal and vertical spatial coordinates of critical facial landmarks. The computer then algorithmically derived twenty normalised facial distances. During inference, the system cross-referenced an unfamiliar photograph's calculated metrics against an existing biometric database to retrieve the closest matching identities \parencite{norman_bledsoe_originates}. This early architecture established the core principles of modern facial recognition systems: feature extraction, geometric normalisation, and database matching.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,keepaspectratio]{\detokenize{figures/extraction from Bledsoe's 1966 Man-Machine Facial Recognition experiments.png}}
+    \caption{Archival excerpt documenting manual facial landmark extraction from Bledsoe's 1966 man-machine facial recognition experiments \parencite{bledsoe1966manmachine_variations}.}
+    \label{fig:bledsoe_man_machine}
+\end{figure}
+
+Over subsequent decades, automated face recognition evolved through shallow machine learning and handcrafted local descriptors—such as Eigenfaces, Gabor filters, and Local Binary Patterns which sought to extract invariant spatial characteristics from standardised images \parencite{wang2021deep}. The head tracking system utilised in the Eigenfaces methodology illustrates the early necessity of processing sequential video frames to isolate a moving subject from the background, thereby establishing a motion based precursor to modern static bounding box detection \parencite{turk1991eigenfaces}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/turk_head_tracking.png}}
+    \caption{Architectural diagram detailing the head tracking and locating system utilised in the foundational Eigenfaces methodology. \parencite{turk1991eigenfaces}.}
+    \label{fig:turk_head_tracking}
+\end{figure}
+
+The field progressed through key milestones, including the creation of facial datasets with the FERET database (1996) for commercial evaluation and the Labeled Faces in the Wild (LFW) dataset (2007) for unconstrained web imagery \parencite{wang2021deep}. Large datasets supplied standard imagery to developers for the testing that significantly
+improved face recognition technology; however, these algorithms were still sensitive to variations in illumination and changing facial position \parencite{phillips2000introduction}.
+
+A transformative leap occurred in 2014 with the emergence of deep learning architectures, beginning with DeepFace and DeepID \parencite{wang2021deep}. By using multi-layer CNNs trained on millions of facial images, deep learning enabled robust feature embeddings, rapidly approaching human level performance \parencite{taigman2014deepface}. 
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/deepface.png}}
+    \caption{Architectural diagram detailing the DeepFace network. The framework illustrates the transition to deep metric learning, utilising explicit 3D frontalisation followed by a sequence of convolution, pooling, and locally connected filtering layers to map raw pixels into a dense 4096-dimensional feature representation \parencite{taigman2014deepface}.}
+    \label{fig:deepface_architecture}
+\end{figure}
+
+Modern law enforcement subsequently leveraged these deep learning architectures in three primary operational modalities: Live Facial Recognition (LFR) on real-time video feeds, Operator-Initiated Facial Recognition (OIFR) through mobile devices, and Retrospective Facial Recognition (RFR) applied after the fact to closed-circuit television (CCTV), body-worn camera (BWC) footage, or social media imagery \parencite{johnson2024police}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/how police use FRT.png}}
+    \caption{Operational workflow of a standard biometric facial recognition deployment by law enforcement \parencite{johnson2024police}.}
+    \label{fig:facial_recognition_workflow}
+\end{figure}
+
+Law enforcement authorities establish these systems as an operational necessity driven by the rapid digitisation of modern criminal evidence \parencite{cfpi2018future}. Major investigations routinely produce large volumes of footage, creating an overwhelming burden for ineffective manual human review which consumes thousands of investigative hours \parencite{oireachtas_ai_brief}. FRT can function as an essential decision support tool that accelerates evidence processing, reducing the time required to identify suspects or locate missing victims, particularly in high stakes investigations such as child sexual abuse material and violent crime \parencite{oireachtas_ai_brief}. Deterrence theory also suggests that by increasing the perceived certainty and celerity of suspect apprehension, the deployment of FRT systems inherently enhances investigative efficiency and public safety \parencite{johnson2024police}. However, this operational necessity is counterbalanced by significant concerns regarding the technology's inherent algorithmic flaws \parencite{taliaferro2025facing}. Despite high accuracy in controlled settings, police FRT deployments suffer performance degradation under unconstrained real world conditions, alongside systemic demographic biases, false positive risks, and profound threats to fundamental human rights \parencite{gentzel2021biased}.
+
+\section{Legal and Regulatory Frameworks}
+Under Article 6(2) and Annex III of the EU Artificial Intelligence Act, remote biometric identification systems including retrospective facial recognition utilised in law enforcement are formally designated as high-risk AI systems \parencite{eu_ai_act_2024}. This regulatory classification reflects the intrusive nature of biometric processing and its potential to evoke feelings of persistent surveillance \parencite{eu_ai_act_2024}. The high-risk designation also demonstrates the significant danger that technical inaccuracies will produce discriminatory outcomes across age, sex, race, and ethnicity \parencite{AI_council}.
+
+In the Irish legislative context, this European mandate intersects with the Garda Síochána (Recording Devices) (Amendment) Act 2026, which restricts AGS to retrospective biometric identification on legally acquired footage for specified serious offences \parencite{oireachtas2026garda_act}. The Data Protection Commission’s landmark inquiry into the processing of biometric data on public service cards establishes that any state processing or retention of biometric data requires a clear and foreseeable legal basis under the General Data Protection Regulation (GDPR) \parencite{dpc2025dsp_inquiry}. The Data Protection Commission affirmed that unconstrained mass biometric template processing violates the core principles of necessity and proportionality \parencite{dpc2025dsp_inquiry}.
+
+To satisfy these legal baselines, the EU AI Act enforces strict data governance and technical performance mandates \parencite{eu_ai_act_2024}. Article 10 mandates that training, validation, and testing datasets must be representative, free of errors, and audited to mitigate demographic biases \parencite{eu_ai_act_2024}. In an Irish context, the Garda Síochána (Recording Devices) (Amendment) Act 2026 operationalises data governance through Section 43C(8), which explicitly prohibits personnel from using biometric identification unless the results have been reviewed and ascertained to be of sufficient reliability \parencite{oireachtas2026garda_act}. Meeting this statutory reliability standard requires a safeguard such as enforcing minimum image quality thresholds. This safeguard could prevent algorithmic performance degradation under real-world conditions, thereby ensuring compliance with Article 15 accuracy and robustness requirements throughout the system lifecycle \parencite{eu_ai_act_2024}.
+
+Regulatory frameworks require biometric deployments to adhere to defined operational accuracy boundaries, specifically False Match Rates (FMR) \parencite{oireachtas2024garda}. Reports from the AI Advisory Council and Oireachtas Scrutiny Committees emphasise that unverified vendor claims of 99\% accuracy derived from ideal NIST benchmarks mask severe demographic disparities under unconstrained conditions \parencite{AI_council, oireachtas2024garda}. For example, in a Croke Park stadium scenario (82,300 capacity), an FMR of 0.00012 (0.012\%) for European males produces approximately 10 false matches, while an FMR of 0.00710 (0.710\%) for West African females produces roughly 584 false matches \parencite{AI_council}. To prevent automated machine decisions from causing adverse legal effects, both EU and Irish frameworks mandate human oversight as an indispensable safeguard \parencite{eu_ai_act_2024, oireachtas2026garda_act}. Under Article 14(5) of the EU AI Act, agencies cannot take action or make decisions based on biometric identification results unless the match has been independently verified and confirmed by at least two trained natural persons \parencite{eu_ai_act_2024}. Irish legislation similarly requires mandatory Garda verification prior to using the results to ensure sufficient reliability \parencite{oireachtas2026garda_act}. Policy bodies such as the AI Advisory Council warn that human oversight alone cannot eliminate risk due to cognitive automation bias, where human users become influenced by algorithmic suggestions \parencite{AI_council}.
+
+\section{Biometric Image Quality Assessment}
+\textcite{hernandez2019faceqnet} proposed FaceQnet, an open-source deep learning regression framework built on a modified ResNet-50 architecture. The system predicts image quality scores (ranging from 0 to 1) by training on ground-truth quality labels derived from International Civil Aviation Organisation (ICAO) compliance benchmarks and comparison scores across three face recognisers (FaceNet, DeepSight, and Face Recognition) \parencite{hernandez2019faceqnet}. The training set was constructed from a subset of 300 subjects in the VGGFace2 dataset, while model performance was evaluated across testing sets including VGGFace2 (30 evaluation subjects), BioSecure (1,459 images across 140 subjects), CyberExtruder (10,205 images across 1,000 subjects), and LFW (13,233 images). Evaluation used Error versus Reject Curves (ERC) to measure False Non-Match Rate (FNMR) reductions as low-quality images were progressively discarded \parencite{hernandez2019faceqnet}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/faceQnet.png}}
+    \caption{Architectural diagram of the FaceQnet deep learning framework for image quality assessment \parencite{hernandez2019faceqnet}.}
+    \label{fig:faceqnet_architecture}
+\end{figure}
+
+However, despite achieving a more continuous score distribution across its output range compared to earlier models, FaceQnet exhibits operational limitations. The architecture relies on a small training subset and a single reference image per identity, restricting its exposure to complex variations. For law enforcement deployments, the framework fails to map its quality scores directly to operational False Match Rate (FMR) thresholds across distinct demographic groups. This literature gap necessitates the development of pipelines capable of establishing quality boundaries based on regulatory limits.
+
+\medskip
+
+\textcite{babnik2022faceqan} developed FaceQAN, an unsupervised face image quality assessment framework that estimates image quality by exploring adversarial noise characteristics generated within the embedding space of a target face recognition network \parencite{babnik2022faceqan}. This approach is combined with a face symmetry estimation procedure based on image flipping for model pose variations \parencite{babnik2022faceqan}. The authors evaluated FaceQAN across four datasets LFW (13,233 images), CFP-FP (7,000 images), XQLFW (13,233 images), and IJB-C (23,124), measuring performance using ERC and Area Under the Curve (AUC) \parencite{babnik2022faceqan}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/faceqan.png}}
+    \caption{Structural overview of the FaceQAN framework for estimating facial image quality \parencite{babnik2022faceqan}.}
+    \label{fig:faceqan_overview}
+\end{figure}
+
+However, while eliminating supervised pseudo quality label training avoids label generation bias, FaceQAN’s iterative, gradient-based adversarial process creates substantial computational overhead during inference. This overhead renders the framework unsuitable for the rapid processing of large-scale law enforcement datasets containing hundreds of thousands of images. Furthermore, the architecture does not translate its calculated quality score into operational FMR limits that reflect the recognition utility of samples \parencite{babnik2022faceqan}. This limitation further reinforces the operational necessity of deploying efficient models to establish deterministic quality thresholds at scale.
+
+\medskip
+
+\textcite{chandaliya2023unified} introduced a supervised machine learning approach using Random Forest, Decision Tree, and XGBoost classifiers to aggregate 21 component quality measures specified in ISO/IEC CD 29794-5 (such as brightness, contrast, defocus, pose, and eye openness) into a single unified quality score \parencite{chandaliya2023unified}. The framework was validated across three datasets: LFW, XQLFW, and Color FERET. Evaluation utilised ERC and Area Under the Curve (AUC) across five face recognition matchers (ArcFace, FaceNet, PFE, MagFace, and ElasticFace) \parencite{chandaliya2023unified}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/unified face image quality .png}}
+    \caption{Framework for unified face image quality assessment score and evaluating recognition utility under ISO/IEC CD 29794-5 standards \parencite{chandaliya2023unified}.}
+    \label{fig:iso_unified_fiqa_framework}
+\end{figure}
+
+However, while tree-based classifiers offer interpretable feature aggregation, the unified scoring framework demonstrates inconsistent performance when applied to newer adaptive angular marginal loss architectures like MagFace and ElasticFace \parencite{chandaliya2023unified}. Furthermore, the methodology relies on an arbitrary quality score cutoff (70/100) to set training labels without establishing any mathematical link to operational metrics like FPR. This limitation highlights the necessity of deploying deep metric learning architectures to map continuous quality scores against deterministic operational thresholds.
+
+\medskip
+
+\textcite{otlik2026implementation} evaluated five measures of facial image quality from the ISO/IEC 29794-5 standard (single face presence, eye openness, natural colour, face pose and luminance distribution), contrasting a version compliant with standards against a custom implementation that takes advantage of landmark detection and facial segmentation \parencite{otlik2026implementation}. Component weights were optimised using a 300 image dataset (divided into 100 bad, 100 good, and 100 very good quality samples) based on Equal Error Rate (EER) minimisation. Evaluation was subsequently assessed on a 2,000 image VGGFace2 dataset by measuring FNMR and FMR variations under progressive sample rejection using the AdaFace matcher at an EER threshold of 0.06 \parencite{otlik2026implementation}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.42\textheight,keepaspectratio]{\detokenize{figures/facial image quality measures from the ISO IEC 29794-5.png}}
+    \caption{Comparative evaluation of error rates under progressive image quality based rejection using VGG embeddings. The plots illustrate the trajectory of FNMR and FMR as a function of the percentage of rejected images for an ISO/IEC 29794-5 standard compliant implementation (left) versus an optimised custom implementation (right) \parencite{otlik2026implementation}.}
+    \label{fig:quality_rejection_fnmr_fmr}
+\end{figure}
+
+However, despite demonstrating an 8\% efficiency gain over the standard compliant baseline, the study’s reliance on a small 300 image manual annotation dataset limits statistical generalisation. Furthermore, the authors fail to examine how quality based filtering impacts FMR across demographic subpopulations \parencite{otlik2026implementation}. This analytical gap underscores the necessity of evaluating quality thresholds against large scale, demographically diverse datasets to ensure operational equity in law enforcement deployments.
+
+\medskip
+
+\textcite{su2024going} established the GFIQA-20k database and developed a novel blind image quality assessment deep learning model that incorporates generative priors from pretrained GAN architectures as latent references to predict human face quality \parencite{su2024going}. The authors collected and cropped 20,000 facial images from YFCC100M, subjecting them to crowdsourced human ratings to derive Mean Opinion Scores ranging from 0.005 to 0.941. Model prediction accuracy was evaluated using the Pearson Linear Correlation Coefficient (PLCC) and Spearman Rank Order Correlation Coefficient (SROCC) \parencite{su2024going}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/A Novel Database and Model overview.png}}
+    \caption{Architecture of the generative prior based face quality assessment model \parencite{su2024going}}
+    \label{fig:generative_prior_fiqa}
+\end{figure}
+
+However, because the GFIQA-20k framework measures subjective human visual perception rather than algorithmic biometric utility, its predictions are misaligned with machine driven matching pipelines. Consequently, these perceptual quality scores fail to map to face recognition error rates, and do not establish operational FMR boundaries required for law enforcement deployment. This distinction affirms that operational biometric quality assessment should be tied to mathematical network embeddings rather than subjective human aesthetics.
+
+\section{Deep Learning Architectures for Facial Verification}
+\textcite{jarraya2025tinysiamese} proposed Tiny Siamese, a lightweight neural network architecture (comprising seven or fewer layers) designed for quick biometric verification \parencite{jarraya2025tinysiamese}. The framework bypasses passing raw image pairs through full twin Convolutional Neural Networks (CNNs) by utilising a pretrained backbone (ResNet-50 with ArcFace) as a feature extractor, feeding the extracted feature vectors directly into a compact siamese network \parencite{jarraya2025tinysiamese}. To optimise feature distance without convolutional layers, Tiny Siamese concatenates the squared Euclidean distance with the Hadamard product  into a n-dimensional distance vector. The network is trained end to end using binary cross entropy loss and Adam optimisation \parencite{jarraya2025tinysiamese}. TinySiamese achieved 90.13\% verification accuracy on B2F fingerprints (outperforming a full standard Siamese network at 89.26\%) and 85.87\% on B2F faces. Furthermore, the architecture reduced average matching time by 76.78\% (down to 0.001–0.032s per pair) and 10-epoch training time by 93.14\% \parencite{jarraya2025tinysiamese}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/tiny siamese network.png}}
+    \caption{Architectural overview of the TinySiamese verification framework. The pipeline processes inputs through a  pre-trained CNN to extract n-dimensional feature vectors, which are compared within a lightweight Siamese module to output a similarity score \parencite{jarraya2025tinysiamese}.}
+    \label{fig:tinysiamese_architecture}
+\end{figure}
+
+However, while TinySiamese reduces computational memory and latency on low power hardware, its evaluation relies exclusively on cleanly cropped feature inputs under controlled conditions. The authors fail to evaluate the architecture's verification accuracy and Euclidean distance stability when subjected to degraded, unconstrained real world policing imagery \parencite{jarraya2025tinysiamese}. This limitation highlights the necessity of evaluating Siamese network stability against large-scale datasets containing unconstrained images to establish deterministic operational boundaries.
+
+\medskip
+
+\textcite{alshammari2024comparison} evaluated Siamese Neural Networks combined with pretrained transfer learning backbones, VGG-16, EfficientNetB0,
+ConvNeXtBase and ResNet50 for face verification \parencite{alshammari2024comparison}. Input image pairs from the LFW dataset (1,680 subjects) were passed through identical weight shared backbones, connecting terminal layers to a binary cross entropy loss function to calculate a similarity distance evaluated against a decision threshold \parencite{alshammari2024comparison}. Using 5 fold cross validation on LFW dataset, the Siamese Neural Network with a VGG-16 backbone achieved the highest face verification accuracy of 96.00\%, outperforming ResNet-50 (95.00\%), ConvNeXtTiny (93.00\%), and EfficientNet-B0 (78.00\%) \parencite{alshammari2024comparison}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/Comparison of Transfer Learning Models for FR.png}}
+    \caption{Architectural overview of the transfer learning Siamese Neural Network verification framework with parallel feature extraction through pre-trained convolutional backbones \parencite{alshammari2024comparison}.}
+    \label{fig:alshammari_snn_architecture}
+\end{figure}
+
+However although the VGG-16 based Siamese architecture demonstrates strong verification accuracy on the LFW dataset under standard variations, the study evaluates model performance strictly on uncorrupted web imagery. The authors fail to measure Euclidean distance drift under visual degradations, or map operational FPR. Crucially, the reported underperformance of the EfficientNet-B0 backbone (78.00\%) in this unconstrained context highlights the vulnerability of lightweight architectures when deployed without quality gatekeeping. This gap justifies the necessity of pairing an EfficientNet-B0 Siamese network with a quality evaluation pipeline.
+
+\medskip
+
+\textcite{wang2021deep} conducted a comprehensive survey on deep face recognition evolution, categorising different network architectures and loss function, contrastive loss in DeepID2/DeepID3, triplet loss in FaceNet/VGGFace, angular/cosine-margin-based losses in CosFace and ArcFace \parencite{wang2021deep}. The authors mapped network backbone architectures from 9-layer CNNs (DeepFace) to 64-layer ResNet backbones across major benchmarks such as LFW \parencite{wang2021deep}. Documenting historical performance, the survey traced benchmark verification accuracy on LFW rising from 97.35\% (DeepFace) and 98.95\% (VGGFace) to 99.63\% (FaceNet) and 99.42\% (SphereFace) \parencite{wang2021deep}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/development of loss functions.png}}
+    \caption{Chronological trajectory illustrating the development of loss functions in deep face recognition architectures \parencite{wang2021deep}.}
+    \label{fig:loss_functions_timeline}
+\end{figure}
+
+However, while Wang and Deng thoroughly catalogue the evolution of discriminative loss functions and deep feature embeddings on clean benchmark datasets, the survey highlights that most models suffer performance degradation when transferred to unconstrained operational environments. Crucially, the historical literature fails to provide standardised frameworks for evaluating architectural robustness. This gap necessitates the development of deployable evaluation pipelines tailored specifically for high risk law enforcement environments.
+
+\medskip
+
+\textcite{koller2024contrastive} investigated contrastive learning frameworks using Siamese neural network architectures to perform pairwise binary classification across diverse biometric modalities (fingerprints, palmprints, iris, ear, and face) \parencite{koller2024contrastive}. The study evaluated pairwise similarity measurement by comparing Euclidean distance against cosine distance across varying feature embedding dimensions. It introduced a convolutional autoencoder Siamese network to pair feature space clustering with image reconstruction \parencite{koller2024contrastive}. Evaluated across multiple databases, the Siamese encoder achieved 97.18\% classification accuracy on fingerprint scans, 97.14\% on palmprints, 96.36\% on cropped iris images, and 94.95\% on ear images. However, accuracy dropped notably to 87.65\% on unconstrained face datasets (Hong Kong PolyU Disguise and Makeup Faces). The research showed that Euclidean distance handles lower dimensional embeddings more effectively, whereas cosine distance excels for vector dimensions above 6 \parencite{koller2024contrastive}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/autoencoder.png}}
+    \caption{Architectural overview of a Siamese autoencoder network. \parencite{koller2024contrastive}.}
+    \label{fig:siamese_autoencoder}
+\end{figure}
+
+Despite establishing that contrastive embeddings effectively cluster biometric identities across low dimensional spaces, the study's facial verification experiments yielded a lower accuracy of 87.65\%. Furthermore, the author failed to evaluate whether these contrastive feature embeddings remain stable when subjected to image degradations. This gap reinforces the necessity of evaluating Siamese stability across large scale dataset with differing image quality.
+
+\medskip
+
+\textcite{lakshmi2026siamese} developed an attentive Siamese network architecture for person reidentification and cross camera matching. The framework incorporates a dual branch feature extractor with a channel attention module and an encoder decoder spatial attention module integrated into the third residual block of an ImageNet backbone \parencite{lakshmi2026siamese}. The network optimises feature embeddings using a composite loss function combining identification loss, verification loss, and a uniformity loss designed to minimise attention map variance and focus on both discriminative and common body features \parencite{lakshmi2026siamese}. Evaluated on the Market 1501 benchmark dataset (32,668 images), the model was optimised using Stochastic Gradient Descent (SGD) over 30 epochs, outperforming baseline attention architectures \parencite{lakshmi2026siamese}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/Activation maps.png}}
+    \caption{Visualisation of feature activation maps extracted from the Market 1501 dataset. \parencite{lakshmi2026siamese}.}
+    \label{fig:market1501_activation_maps}
+\end{figure}
+
+However, although the attention module and uniformity loss successfully enhance feature localisation across camera views, the system relies entirely on structured and full body bounding box crops from CCTV. The authors fail to evaluate the architecture's verification accuracy against degraded images. This approach is geared toward whole body identification rather than facial biometric verification, it lacks precise mechanisms necessary for unconstrained law enforcement conditions.
+
+\section{Demographic Bias and System Reliability}
+\textcite{grother2022frvt} conducted extensive audits for the National Institute of Standards and Technology (NIST) across hundreds of commercial 1:1 verification and 1:N identification algorithms. The studies measured demographic differentials by evaluating pairwise comparisons across government datasets (domestic mugshots, visa portraits, and border crossing) partitioned by sex, age, and country of birth \parencite{grother2022frvt}. To quantify these performance disparities, the authors measured FMR, False Non-Match Rates (FNMR), False Positive Identification Rates (FPIR), and False Negative Identification Rates (FNIR) across demographic cohorts \parencite{grother2022frvt}. Their findings revealed that false positive differentials are widespread and varying across racial and geographical groups by up to a factor of 720, with women experiencing up to five times higher FMR than men across most algorithms \parencite{grother2022frvt}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/demographics of imposter and enrollee.png}}
+    \caption{Heatmap of demographic differentials in FMR across age, sex, and country of birth \parencite{grother2022frvt}.}
+    \label{fig:nist_demographic_fmr}
+\end{figure}
+
+However, while the NIST FRVT reports provide the definitive global baseline for quantifying demographic disparities, their evaluations strictly assess static outputs under fixed thresholds. The authors do not propose a threshold such as enforcing minimum quality cutoffs to reject low utility input samples to try reduce these demographic errors\parencite{grother2022frvt}. This regulatory and operational gap establishes requirement for deploying a quality pipeline ahead of biometric verification to enforce FPR boundaries and mitigate the demographic automation biases.
+
+\medskip
+
+\textcite{howard2022evaluating} audited proposed mathematical fairness models using demographically disaggregated error rates from 126 commercial and open source face recognition algorithms to evaluate how different mathematical formulations assess algorithmic equitability \parencite{howard2022evaluating}. The authors characterised the Fairness Discrepancy Rate (FDR) and Inequity Rate (IR), proposing the Gini Aggregation Rate for Biometric Equitability (GARBE) evaluated against their Functional Fairness Measure Criteria (FFMC) and Pareto efficiency curves that map fairness against total system FNMR \parencite{howard2022evaluating}. Their analysis demonstrated IR becomes incalculable when any group achieves zero errors, GARBE successfully enables Pareto optimisation for algorithm selection \parencite{howard2022evaluating}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/GARBE.png}}
+    \caption{Statistical distribution and component analysis of GARBE values evaluated against NIST FRVT Part 3 face recognition error rates \parencite{howard2022evaluating}.}
+    \label{fig:garbe_distribution_analysis}
+\end{figure}
+
+However, although Howard establish a mathematical framework for selecting equitable algorithms during procurement, their approach strictly evaluates static distributions offline. The authors fail to incorporate a mechanism that actively filters out degraded input images to prevent demographic errors \parencite{howard2022evaluating}. This auditing framework relies on post algorithm selection rather than dynamic image rejection, it underscores necessity of deploying active quality filters to suppress demographic automation bias at the point of capture.
+
+\medskip
+
+\textcite{lopezpaya2023face} investigated demographic and non-demographic biases present within deep Face Image Quality Assessment (FIQA) models (SER-FIQ, MagFace, and FaceQnet) by analysing how estimated quality score distributions shift across population groups from the CelebA (1,000 identities) \parencite{lopezpaya2023face}. The authors measured quality score distributions and FNMR across face recognition matchers, categorising images by hair colour, facial occlusions (glasses, beards), age, and sex \parencite{lopezpaya2023face}. Their results proved that quality estimation models amplify dataset biases, systematically assigning lower quality scores to female subjects and individuals wearing glasses \parencite{lopezpaya2023face}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/Quality_scores_by_facial_occlusions.png}}
+    \caption{Density distributions illustrating the impact of facial occlusions on biometric quality assessments across the SER-FIQ, MagFace, and FaceQnet architectures \parencite{lopezpaya2023face}.}
+    \label{fig:quality_scores_occlusions}
+\end{figure}
+
+However, while Lopez Paya et al. demonstrate that deep estimators mirror the biases of their underlying recognition backbones, their study remains descriptive of score distributions. The authors fail to formulate a operational quality threshold mapped directly to FPR boundaries to prevent biased system rejections in live applications \parencite{lopezpaya2023face}. By highlighting that baseline models like FaceQnet exhibit demographic biases when evaluated on limited datasets, this research justifies the necessity of mapping quality estimators against large scale datasets.
+
+\medskip
+
+\textcite{gentzel2021biased} examined the legal, ethical, and constitutional implications of deploying biased face recognition technology in law enforcement. Building upon foundational empirical audits, the research evaluated how machine learning algorithms perpetuate unequal protection before the law \parencite{gentzel2021biased}. Gentzel analysed accuracy disparities across commercial gender classification and facial analysis systems trained on demographically skewed datasets (where up to 89.2\% of subjects were light skinned). His findings highlighted severe error rate differentials, ranging from 0.8\% for white males to 34.7\% for dark-skinned females \parencite{gentzel2021biased}. He argued that elevated FMR for minority populations directly leads to discriminatory police investigations and wrongful arrests \parencite{gentzel2021biased}.
+
+In establishing the philosophical incompatibility of biased biometric surveillance with democratic governance, Gentzel formalises the ethical hazard as a strict logical progression. The necessity of equitable algorithmic thresholding is grounded in what he defines as the ``Liberal Argument Against Biased Face Recognition Technology (FRT)'':
+
+\begin{quote}
+    \begin{enumerate}[label=(\arabic*)]
+        \item Classical liberalism requires that all individuals be treated equally before the law.
+        \item Government participating in unjustified bias is incompatible with treating all individuals equally before the law.
+        \item Government participating in unjustified bias is incompatible with classical liberalism (from 1 and 2).
+        \item Law enforcement use of biased face recognition technology is a case of government participating in unjustified bias.
+        \item Therefore, law enforcement use of biased face recognition technology is incompatible with treating all individuals equally before the law (from 2, 3, and 4).
+        \item Therefore, law enforcement use of biased face recognition technology is incompatible with classical liberalism (from 3, 4, and 5) \parencite{gentzel2021biased}.
+    \end{enumerate}
+\end{quote}
+
+However, while Gentzel establishes a compelling civil liberties critique of unconstrained machine bias, the policy focused work lacks a concrete engineering solution. The authors do not propose an automated, quality threshold capable of dynamically screening out low utility captures to  prevent biased misidentifications prior to police intervention. This gap between liberal critique and operational deployment illustrates the urgency of legal frameworks. It reinforces that ethical principles must be translated into strict algorithmic constraints by pairing biometric verification models with an active quality system. Systematically evaluating images to enforce deterministic FPR boundaries before automated decisions reach human operators.
+
+\section{Synthesis of Literature}
+The literature reviewed reveals a vulnerability in current image quality assessment methodologies, a reliance on highly curated datasets that fail to model real world operational error distributions. Across supervised regression models like FaceQnet, quality estimators are routinely trained on restricted subsets such as 300 identities from VGGFace2. Fairness audits and bias evaluations frequently restrict their experimental scope to sanitised subsets, such as Lopez Paya et al. (2023), 10,000 image CelebA selection, or rely on crowdsourced datasets like Su et al. (2021) GFIQA-20k, which measure human opinion scores rather than biometric utility \parencite{su2024going, lopezpaya2023face}. Furthermore, studies evaluating deep verification backbones such as Al-Shammari’s transfer learning Siamese architectures, predominantly measure performance against uncorrupted web imagery from datasets like LFW \parencite{alshammari2024comparison}. 
+
+By evaluating image quality assessment algorithms and Siamese networks on artificially clean or lightly degraded samples, the existing literature fails to expose these models to severe real world visual noise such as heavy CCTV pixelation, motion blur or rain. This reliance on clean data masks performance drops in face detection, landmark anchoring, and embedding separation that occur under true operational stress \parencite{hernandez2019faceqnet}. Addressing this critical gap requires abandoning sanitised testing paradigms in favour of massive, unconstrained evaluations that map quality estimators to verifiable operational thresholds.
+
+Compounding this dataset bias is a structural disconnect between academic evaluation and the strict operational and legal threshold requirements mandated for law enforcement deployments \parencite{eu_ai_act_2024}. Deep learning architectural studies such as TinySiamese (Jarraya et al.) and person re-identification models (Lakshmi et al.) evaluate system efficacy using unweighted classification accuracy or average Euclidean distance separation on balanced benchmarks \parencite{jarraya2025tinysiamese, lakshmi2026siamese}. Comprehensive surveys and fairness audits  characterise performance using static ROC, ERC, or FMR ratios \parencite{wang2021deep, howard2022evaluating}. These aggregate academic metrics provide false assurance in real world policing contexts.
+
+Under Article 15 of the EU AI Act, high-risk law enforcement AI deployments must demonstrate verifiable accuracy, robustness, and consistent error bounds throughout their lifecycle \parencite{eu_ai_act_2024}. Furthermore, statutory frameworks like Section 43C(8) of the Garda Síochána (Recording Devices) (Amendment) Act 2026 strictly prohibit Garda personnel from utilising biometric outputs unless the underlying footage has been verified to be of sufficient reliability \parencite{oireachtas2026garda_act}. In uncontrolled operational environments, high benchmark accuracy routinely masks surges in false positives, where demographic differentials cause FMR to breach statutory limits such as the NIST 0.710\% worst case boundary identified for West African females \parencite{grother2022frvt}. Without an automated, quality based threshold that dynamically maps image quality scores directly to operational FMR boundaries, academic accuracy metrics remain abstract. This failure leaves law enforcement FRT systems exposed to the risk of legal non-compliance, discriminatory misidentifications, and fundamental rights violations.
+
+\section{Research Gaps and Opportunities}
+Image quality assessment frameworks like FaceQnet and deep learning verification architectures like Siamese networks have been researched extensively as independent computer vision components, a critical gap exists in uniting them into an automated, multi-stage pipeline designed for operational law enforcement deployment. Existing computer vision literature predominantly treats image quality as an offline diagnostic metric. It fails to integrate real time quality estimation as an automated ``gatekeeper'' that dynamically thresholds metric similarity distances (Euclidean embeddings) against statutory framework limits (FPR). Consequently, AGS currently lack the empirical frameworks required to determine whether unconstrained surveillance footage possesses sufficient biometric utility to guarantee legally compliant identification.
+
+This dissertation addresses this empirical and technical gap by constructing a large scale, staged evaluation pipeline combining MTCNN face detection, FaceQnet quality scoring, an EfficientNet-B0 Siamese verification network, and operational threshold mapping tailored specifically to the statutory constraints facing AGS. In Irish policing, Section 43C(8) of the Garda Síochána (Recording Devices) (Amendment) Act 2026 strictly prohibits Garda personnel from utilising biometric outputs unless the footage is verified to be of sufficient reliability \parencite{oireachtas2026garda_act}. Article 15 of the EU AI Act mandates continuous technical resilience throughout the AI system lifecycle \parencite{eu_ai_act_2024}. 
+
+By subjecting baseline images to ten real world degradations (including CCTV pixelation, motion blur and ISO noise) and measuring FaceQnet score degradation against Euclidean distance drift, this research establishes a model that mathematically binds image quality cutoffs directly to the NIST 0.710\% worst case operational FMR benchmark \parencite{grother2022frvt}. In doing so, this dissertation bridges the gap between computer vision engineering, automated quality gatekeeping, and statutory compliance in high risk AI use in Irish policing.
+
+\end{document}

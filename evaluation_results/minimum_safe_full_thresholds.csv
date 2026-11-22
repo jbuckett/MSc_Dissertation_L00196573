@@ -1,0 +1,21 @@
+Degradation,Severity,Minimum Safe FaceQnet Score
+compression,medium,0.65
+poor_lighting,medium,0.65
+illegal_face_mask,medium,0.6
+iso_noise,heavy,0.6
+rain,medium,0.6
+wide_angle,heavy,0.6
+cctv,heavy,0.55
+compression,heavy,0.55
+cv_dazzle,medium,0.55
+iso_noise,medium,0.55
+legal_face_covering,medium,0.55
+cctv,medium,0.5
+legal_face_covering,heavy,0.5
+poor_lighting,heavy,0.5
+rain,heavy,0.5
+wide_angle,medium,0.5
+cv_dazzle,heavy,0.45
+illegal_face_mask,heavy,0.45
+motion_blur,medium,0.45
+motion_blur,heavy,0.25

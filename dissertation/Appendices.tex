@@ -1,0 +1,1839 @@
+\UseRawInputEncoding
+\documentclass[main.tex]{subfiles}
+
+\begin{document}
+
+\begin{appendices}
+\renewcommand{\thechapter}{\Alph{chapter}}
+
+\chapter{Pipeline Configuration and Processing Scripts}
+\section{Dataset Indexing Script}
+\label{app:dataset_indexing_script}
+\begin{lstlisting}[language=Python, caption={Python script for image extraction and indexing.}, label={lst:image_indexing}]
+import os
+import glob
+import pandas as pd
+
+# using glob to find all jpg files
+image_paths = glob.glob(f'{raw_data_directory}/**/*.jpg', recursive=True)
+
+# list to hold extracted data
+image_list = []
+
+# loop through the actual paths
+for path in image_paths:
+    # LFW dataset images are in a folder named after the person
+    person_name = os.path.basename(os.path.dirname(path))
+    file_name = os.path.basename(path)
+
+    image_list.append({
+        'person_name': person_name,
+        'image_name': file_name,
+        'original_path': path
+    })
+
+df_index = pd.DataFrame(image_list)
+
+# set up the path to the processed data folder
+processed_data_dir = f'{project_path}/data_processed'
+csv_save_path = f'{processed_data_dir}/lfw_index.csv'
+
+# save the dataframe to your drive
+df_index.to_csv(csv_save_path, index=False)
+
+print(df_index.shape)
+\end{lstlisting}
+
+\section{FaceQnet HDF5 Configuration Patch}
+\label{app:faceqnet_patch}
+\begin{lstlisting}[language=Python, caption={Python script to patch FaceQnet HDF5 model configurations for TensorFlow version compatibility.}, label={lst:faceqnet_patch}]
+import h5py
+import json
+
+# setting up paths creating a new file so I don't corrupt the original download
+v1_original_path = f'{project_path}/models/FaceQnet/FaceQnet_v1.h5'
+patch2_path = f'{project_path}/models/FaceQnet/FaceQnet_v1_patch2.h5'
+
+with h5py.File(v1_original_path, 'r') as f_in:
+    with h5py.File(patch2_path, 'w') as f_out:
+
+        # copy all the model weights over exactly as they are
+        for key in f_in.keys():
+            if key != 'model_config':
+                f_in.copy(key, f_out)
+
+        # pull the model config
+        config_str = f_in.attrs['model_config']
+        if isinstance(config_str, bytes):
+            config_str = config_str.decode('utf-8')
+
+        config_dict = json.loads(config_str)
+
+        # function to search every string in the config
+        # layer names and inbound nodes updated
+        def fix_all_strings(obj):
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if isinstance(v, str):
+                        obj[k] = v.replace('/', '_')
+                    else:
+                        fix_all_strings(v)
+            elif isinstance(obj, list):
+                for i in range(len(obj)):
+                    if isinstance(obj[i], str):
+                        obj[i] = obj[i].replace('/', '_')
+                    else:
+                        fix_all_strings(obj[i])
+
+        # run the fix
+        fix_all_strings(config_dict)
+
+        # pack it back up and save it to new file
+        new_config_str = json.dumps(config_dict).encode('utf-8')
+        f_out.attrs['model_config'] = new_config_str
+
+# print make sure it worked
+print("patch 2 model saved")
+\end{lstlisting}
+
+\section{MTCNN Aspect Ratio Preprocessing Script}
+\label{app:mtcnn_padding}
+\begin{lstlisting}[language=Python, caption={Python script for MTCNN facial cropping and aspect ratio padding.}, label={lst:mtcnn_padding}]
+import matplotlib.pyplot as plt
+import cv2
+import numpy as np
+
+# using the same first image to compare the aspect ratio
+demo_path = df.iloc[0]['original_path']
+
+# read the image and convert to rgb for mtcnn and matplotlib
+img_bgr = cv2.imread(demo_path)
+img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+
+# run the detector
+faces = face_detector.detect_faces(img_rgb)
+
+# get the bounding box for the detected face
+x, y, width, height = faces[0]['box']
+
+# stop negative coordinates from breaking the crop
+x = max(0, x)
+y = max(0, y)
+
+# get the initial raw crop from the image
+cropped_face = img_rgb[y:y+height, x:x+width]
+
+# the aspect ratio fix
+# figure out how much padding is needed to make it a perfect square
+# needs vertical padding if wider than tall
+diff_h = max(0, width - height)
+# needs horizontal padding if taller than wide
+diff_w = max(0, height - width)
+
+# split the padding evenly so the face stays right in the center
+top_pad = diff_h // 2
+bottom_pad = diff_h - top_pad
+left_pad = diff_w // 2
+right_pad = diff_w - left_pad
+
+# add black borders using the opencv method I found in the docs
+square_crop = cv2.copyMakeBorder(
+    cropped_face,
+    top_pad, bottom_pad, left_pad, right_pad,
+    cv2.BORDER_CONSTANT, value=[0, 0, 0]
+)
+
+# now can resize because it is already a square
+# faceqnet requires images to be exactly 224x224 pixels
+resized_face = cv2.resize(square_crop, (224, 224))
+
+# keras expects a batch dimension so adding an extra axis
+# current shape is (224, 224, 3) new shape will be (1, 224, 224, 3)
+model_input = np.expand_dims(resized_face, axis=0)
+model_input = model_input.astype('float32')
+
+# plot all three stages side by side to prove the stretching is gone
+fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+
+axes[0].imshow(img_rgb)
+axes[0].set_title("Original Image")
+axes[0].axis('off')
+
+axes[1].imshow(cropped_face)
+axes[1].set_title("MTCNN Crop")
+axes[1].axis('off')
+
+axes[2].imshow(resized_face)
+axes[2].set_title("Padded FaceQnet Input Image 224x224 pixels")
+axes[2].axis('off')
+
+plt.show()
+\end{lstlisting}
+
+\section{Batch Processing and Checkpointing Script}
+\label{app:batch_processing}
+\begin{lstlisting}[language=Python, caption={Python script for batch processing FaceQnet scores with automated checkpointing.}, label={lst:checkpointing}]
+import os
+import pandas as pd
+
+# load the full index
+index_path = f'{project_path}/data_processed/lfw_index.csv'
+lfw_dataset_df = pd.read_csv(index_path)
+
+# set the path for the baseline scores output file
+baseline_scores_path = f'{project_path}/data_processed/baseline_quality_scores.csv'
+
+# check is there is already a baseline scores file, resume or start new (checkpoint to avoid losing progress if session times out)
+if os.path.exists(baseline_scores_path):
+    
+    # read the exisitng file to see what is already scored
+    results_df = pd.read_csv(baseline_scores_path)
+    processed_paths = results_df['original_path'].tolist()
+    # filter to only score images haven't been done yet
+    df_to_process = lfw_dataset_df[~lfw_dataset_df['original_path'].isin(processed_paths)]
+else:
+    # if no existing file then start a new one and score everything
+    results_df = pd.DataFrame()
+    df_to_process = lfw_dataset_df
+
+# set up a list to hold the temporary batch of results
+current_batch_results = []
+batch_limit = 100 
+images_processed_this_batch = 0
+
+# print so can see how many are left to do at the start of the run
+print(f"images left to score: {len(df_to_process)}")
+
+# loop through each image that still needs to be scored
+for index, row in df_to_process.iterrows():
+    img_path = row['original_path']
+    person_name = row['person_name']
+    
+    # call the quality score function
+    quality_score = get_quality_score(img_path)
+    
+    # make sure the score actually returned a value before saving
+    if quality_score is not None:
+        current_batch_results.append({
+            'person_name': person_name,
+            'original_path': img_path,
+            'baseline_score': quality_score
+        })
+
+    # keep track of how images processed
+    images_processed_this_batch += 1
+        
+    # save checkpoint every time the batch limit is reached so every 100 images
+    if len(current_batch_results) >= batch_limit:
+        # append the results to the csv file
+        temp_df = pd.DataFrame(current_batch_results)
+        # if the file doesn't exist then write the header, otherwise append without writing the header
+        # setting mode='a' appends the data instead of overwriting the file
+        temp_df.to_csv(baseline_scores_path, mode='a', header=not os.path.exists(baseline_scores_path), index=False)
+        
+        # reset the batch results and counter for the next batch
+        current_batch_results = [] 
+        print(f"checkpoint saved {images_processed_this_batch} images processed in this batch")
+
+# catch any remaining images at the end of the loop
+if current_batch_results:
+    pd.DataFrame(current_batch_results).to_csv(baseline_scores_path, mode='a', header=not os.path.exists(baseline_scores_path), index=False)
+
+print("baseline scoring complete")
+\end{lstlisting}
+
+\section{Image Generator Script}
+\label{app:image_generator}
+\begin{lstlisting}[language=Python, caption={Python script for a generator function to load the filtered LFW dataset.}, label={lst:image_generator}]
+import cv2
+import pandas as pd
+import numpy as np
+
+# load the filtered index with only images that have a quality score above Q1
+filtered_index_path = '/content/drive/MyDrive/MSc_Dissertation/data_processed/lfw_index_Q1_filtered.csv'
+clean_df = pd.read_csv(filtered_index_path)
+
+# function to load and yield images one at a time based on the csv file paths
+def load_clean_image(df):
+    
+    # loop through the filtered index row by row
+    for row in df.itertuples(index=False):
+        
+        # the csv points directly to the original, untouched LFW folder
+        image_path = row.original_path 
+        
+        # read the image using opencv
+        image = cv2.imread(image_path)
+        
+        # check to catch cv2 errors if a path is broken 
+        if image is None:
+            print(f"error: could not read {image_path}")
+            continue
+            
+        # yield hands the image to the next step and then clears it from memory
+        yield image, row.person_name, image_path
+\end{lstlisting}
+
+\section{Batch Processing and Degraded Dataset Generation}
+\label{app:batch_processing2}
+\begin{lstlisting}[language=Python, caption={Python script for batch processing degraded image generation.}, label={lst:batch_processing2}]
+import os
+import cv2
+import pandas as pd
+
+# load the  filtered index
+filtered_index_path = '/content/drive/MyDrive/MSc_Dissertation/data_processed/lfw_index_Q1_filtered.csv'
+clean_df = pd.read_csv(filtered_index_path)
+
+# define the output base directory
+output_base_dir = f'{project_path}/data_processed/degraded_images/cctv'
+# define the severity levels to loop through
+severities = ['light', 'medium', 'heavy']
+
+# print to let me know the process has started
+print(f"Starting CCTV degradation for {len(clean_df)} images...")
+
+processed_count = 0
+skipped_count = 0
+
+# loop through the clean df and generate the degraded images
+for index, row in clean_df.iterrows():
+    # extract the information from the row
+    original_path = row['original_path']
+    person_name = row['person_name']
+    
+    # get the unique filename directly from the original path string (filtered index doesn't have the image_name column)
+    image_name = os.path.basename(original_path)
+    base_name = image_name.split('.')[0]
+    
+    # check if the heavy version of the image exists
+    heavy_check_path = os.path.join(output_base_dir, 'heavy', person_name, f"{base_name}_cctv_heavy.jpg")
+    
+    # if it does the light and medium ones are too
+    if os.path.exists(heavy_check_path):
+        # skip to the next image
+        skipped_count += 1
+        continue
+        
+    # read the baseline image
+    img = cv2.imread(original_path)
+    if img is None:
+        continue
+        
+    # generate and save all three severities
+    for severity in severities:
+        degraded_img = apply_cctv_pixelation(img, severity_level=severity)
+        
+        # save the image in the correct folder with a unique name
+        save_folder = os.path.join(output_base_dir, severity, person_name)
+        os.makedirs(save_folder, exist_ok=True)
+        
+        # create a unique filename to avoid overwriting
+        unique_filename = f"{base_name}_cctv_{severity}.jpg"
+        save_path = os.path.join(save_folder, unique_filename)
+        
+        # save the degraded image
+        cv2.imwrite(save_path, degraded_img)
+       
+    # increase the count of processed images    
+    processed_count += 1
+    
+    # print progress every 100 new images
+    if processed_count % 100 == 0:
+        print(f"Created {processed_count} new images")
+
+print(f"Complete, created: {processed_count} | skipped: {skipped_count}")
+\end{lstlisting}
+
+\chapter{Synthetic Degradation Scripts}
+\section{CCTV Degradation (Pixelation) Script}
+\label{app:cctv_pixelation_script}
+\begin{lstlisting}[language=Python, caption={Python script for simulating CCTV pixelation across severity thresholds.}, label={lst:cctv_pixelation}]
+import cv2
+# simulates CCTV low resolution capture by destroying spatial data
+# mapped directly to the DORI (detect, observe, recognise, identify) standard
+def apply_cctv_pixelation(image, severity_level='medium'):
+
+    # severity level scaling mapped to DORI pixel density
+    if severity_level == 'light':
+        # drops pixel density to recognise (~30 px/face)
+        scale_percent = 30
+    elif severity_level == 'medium':
+        # drops pixel density to observe (~20 px/face)
+        scale_percent = 20
+    elif severity_level == 'heavy':
+        # drops pixel density to detect (~10 px/face)
+        scale_percent = 10
+    else:
+        return image 
+    
+    # get the original dimensions of the image  
+    original_width = image.shape[1]
+    original_height = image.shape[0]
+    
+    # calculate the new dimensions based on the scale percentage
+    new_width = int(original_width * scale_percent / 100)
+    new_height = int(original_height * scale_percent / 100)
+    
+    # downsample to destroy data
+    small_img = cv2.resize(image, (new_width, new_height), interpolation=cv2.INTER_LINEAR)
+    
+    # upsample (nearest-neighbor) to simulate pixelation
+    degraded_image = cv2.resize(small_img, (original_width, original_height), interpolation=cv2.INTER_NEAREST)
+    
+    return degraded_image
+\end{lstlisting}
+
+\section{Motion Blur Degradation Script}
+\label{app:bwc_motion_blur}
+\begin{lstlisting}[language=Python, caption={Python script for simulating motion blur across movement speeds.}, label={lst:motion_blur}]
+import cv2
+import numpy as np
+
+# simulates motion blur caused by garda movement
+# mathematically calculated for a 30 fps camera (Axon 4) with and 562.5 pixel density
+def apply_motion_blur(image, severity_level='medium'):
+    
+    # severity level by kernel sizes calculated from b = v * t * D (rounded to nearest odd number for opencv)
+    if severity_level == 'light':
+        # 1.5 m/s (walking pace)
+        kernel_size = 33
+    elif severity_level == 'medium':
+        # 2.5 m/s (jogging / jogging pace)
+        kernel_size = 53
+    elif severity_level == 'heavy':
+        # 3.6 m/s (sprinting)
+        kernel_size = 69
+    else:
+        return image 
+        
+    # create an emptygrid for the convolution kernel
+    kernel = np.zeros((kernel_size, kernel_size))
+    
+    # drawing a horizontal line of 1s through the middle of the matrix
+    # this simulates the motion blur effect in the horizontal direction (the direction of movement)
+    middle_index = int((kernel_size - 1) / 2)
+    kernel[middle_index, :] = np.ones(kernel_size)
+    
+    # dividing by the kernel size to normalise it stop the image getting too bright and blows out the pixels.
+    kernel = kernel / kernel_size
+    
+    # applying the motion blur effect to the image using opencv
+    degraded_image = cv2.filter2D(image, -1, kernel)
+    
+    return degraded_image
+\end{lstlisting}
+
+\section{Wide Angle Lens Degradation}
+\label{app:wide_lens_distortion}
+\begin{lstlisting}[language=Python, caption={Python script for simulating wide degradtion.}, label={lst:bwc_lens_distortion}]
+import cv2
+import numpy as np
+
+# global dict to save the maps so the loop doesn't take forever
+saved_maps = {}
+
+# simulate lens distortion by applying a radial mapping to the image
+def apply_wide_angle(image, severity_level='light'):
+
+    # get the image dimensions
+    image_height = image.shape[0]
+    image_width = image.shape[1]
+    
+    # mapped out severity levels to control the radial distortion coefficient (k)
+    # k dictates how heavily the center of the image bulges outward
+    if severity_level == 'light':
+        # mild distortion like someone is far away from the camera
+        k = 0.15
+    elif severity_level == 'medium':
+        # moderate distortion like someone is closer to the camera
+        k = 0.35
+    elif severity_level == 'heavy':
+        # extreme distortion like someone is very close to the camera (fish eye)
+        k = 0.60
+    else:
+        return image
+
+    # make a unique key for the dictionary
+    map_key = (image_width, image_height, k)
+    
+    # only do the math if haven't done it for this size/k yet
+    if map_key not in saved_maps:
+        
+        # create a grid of x and y coordinates
+        x, y = np.meshgrid(np.arange(image_width), np.arange(image_height))
+        
+        # normalise it so the centre is 0 0
+        x_n = (x - image_width / 2) / (image_width / 2)
+        y_n = (y - image_height / 2) / (image_height / 2)
+        
+        # calculate r squared
+        r_2 = x_n**2 + y_n**2
+        
+        # apply the radial distortion math
+        x_distorted = x_n * (1 + k * r_2)
+        y_distorted = y_n * (1 + k * r_2)
+        
+        # map it back to the actual pixel size
+        map_x = ((x_distorted * image_width / 2) + image_width / 2).astype(np.float32)
+        map_y = ((y_distorted * image_height / 2) + image_height / 2).astype(np.float32)
+        
+        # save it to my global dict
+        saved_maps[map_key] = (map_x, map_y)
+        
+    # grab the saved maps
+    map_x, map_y = saved_maps[map_key]
+    
+    # remap the image pixels keeping empty space black
+    degraded_image = cv2.remap(image, map_x, map_y, 
+                              interpolation=cv2.INTER_LINEAR, 
+                              borderMode=cv2.BORDER_CONSTANT, 
+                              borderValue=(0, 0, 0))
+    
+    return degraded_image
+
+# print so I know the code has finished running
+print("complete")
+\end{lstlisting}
+
+\section{Compression Degradation Script}
+\label{app:compression}
+\begin{lstlisting}[language=Python, caption={Python script for simulating compression degradation across storage thresholds.}, label={lst:jpeg_compression}]
+import cv2
+import numpy as np
+
+# simulates JPEG compression used by cloud/local storage servers
+# adds quantisation errors and macroblocking which are common in low quality JPEGs
+def apply_compression(image, severity_level='medium'):
+    
+    # map severities to JPEG quality parameters (1 to 100 lower is worse)
+    if severity_level == 'light':
+        # simulates cloud storage backup
+        quality = 50
+    elif severity_level == 'medium':
+        # simulates local server optimisation or LTE streaming compression
+        quality = 25
+    elif severity_level == 'heavy':
+        # simulates lossy compression (macroblocking) archive storage
+        quality = 10
+    else:
+        return image 
+        
+    # encode the image into a memory buffer using the jpeg quality above
+    encode_param = [int(cv2.IMWRITE_JPEG_QUALITY), quality]
+    success, encoded_image = cv2.imencode('.jpg', image, encode_param)
+    
+    # decode it back into a numpy array to simulate reading the compressed file from a server
+    if success:
+        degraded_image = cv2.imdecode(encoded_image, 1)
+        return degraded_image
+\end{lstlisting}
+
+\section{ISO Noise Simulation Script}
+\label{app:iso_noise}
+\begin{lstlisting}[language=Python, caption={Python script for simulating ISO noise degradation across severity levels.}, label={lst:iso_noise}]
+import cv2
+import numpy as np
+
+# simulates high ISO noise from cameras in low light
+# adds gaussian noise to the image
+def apply_iso_noise(image, severity_level='light'):
+    
+    # determine the standard deviation (spread) of the noise
+    if severity_level == 'light':
+        # moderate ISO for an outdoor with some light like a streetlight or moonlight
+        std_dev = 15
+    elif severity_level == 'medium':
+        # high ISO for a dark like a dimly lit room or lane
+        std_dev = 35
+    elif severity_level == 'heavy':
+        # max ISO gain for darkness
+        std_dev = 65
+    else:
+        return image
+        
+    # generate gaussian noise array with the exact same shape as the image
+    noise = np.random.normal(0, std_dev, image.shape)
+    
+    # add the noise to the image 
+    # convert to float32 first so pixel values don't wrap around strangely
+    noisy_img = image.astype(np.float32) + noise
+    
+    # clip the values to keep them in the normal 0-255 rgb range
+    noisy_img = np.clip(noisy_img, 0, 255)
+    
+    # convert back to standard 8-bit format
+    degraded_image = noisy_img.astype(np.uint8)
+    
+    return degraded_image
+
+# print so I know the code has finished running
+print("complete")
+\end{lstlisting}
+
+\section{Poor Lighting Simulation Script}
+\label{app:poor_lighting}
+\begin{lstlisting}[language=Python, caption={Python script for simulating poor lighting degradations.}, label={lst:poor_lighting}]
+import cv2
+
+# simulates poor lighting conditions like night time or dimly lit area
+# using opencv builtin scale function to darken the image
+def apply_poor_lighting(image, severity_level='light'):
+    
+    # map the severity to an alpha multiplier
+    if severity_level == 'light':
+        # dusk or evening (keeps 60% of the light)
+        alpha_val = 0.6
+    elif severity_level == 'medium':
+        # poorly lit street (keeps 30% of the light)
+        alpha_val = 0.3
+    elif severity_level == 'heavy':
+        # near darkness rural road at night (keeps 10% of the light)
+        alpha_val = 0.1
+    else:
+        return image
+        
+    # convertScaleAbs multiplies the pixels by alpha and adds beta (0)
+    # it automatically handles the clipping and 8-bit conversion for us
+    degraded_image = cv2.convertScaleAbs(image, alpha=alpha_val, beta=0)
+    
+    return degraded_image
+
+# print so I know the code has finished running
+print("complete")
+\end{lstlisting}
+
+\section{Rain Simulation Script}
+\label{app:rain_degradation}
+\begin{lstlisting}[language=Python, caption={Python script for rain degradation.}, label={lst:rain_degradation}]
+import cv2
+import numpy as np
+
+# simulates rain on a camera lens or on the image by drawing angled lines
+def apply_rain(image, severity_level='light'):
+    
+    # get the image dimensions
+    image_height = image.shape[0]
+    image_width = image.shape[1]
+    
+    # map severity to how much rain there is and how thick the drops are
+    if severity_level == 'light':
+        # light drizzle
+        drop_count = 150
+        thickness = 1
+        opacity = 0.3
+    elif severity_level == 'medium':
+        # steady rain
+        drop_count = 400
+        thickness = 1
+        opacity = 0.5
+    elif severity_level == 'heavy':
+        # heavy downpour
+        drop_count = 800
+        thickness = 2
+        opacity = 0.7
+    else:
+        return image
+        
+    # make a blank black image for the rain mask
+    rain_mask = np.zeros_like(image, dtype=np.uint8)
+    
+    # loop to draw the random rain streaks
+    for i in range(drop_count):
+        # pick a random starting point for the raindrop
+        x1 = np.random.randint(0, image_width)
+        y1 = np.random.randint(0, image_height)
+        
+        # rain usually falls at a slight angle
+        x2 = x1 - np.random.randint(2, 6)
+        y2 = y1 + np.random.randint(10, 25)
+        
+        # draw the white streak on the mask
+        cv2.line(rain_mask, (x1, y1), (x2, y2), (200, 200, 200), thickness)
+        
+    # blur the rain slightly so it looks out of focus near the lens
+    rain_mask = cv2.blur(rain_mask, (3, 3))
+    
+    # blend the original image with the rain mask
+    degraded_image = cv2.addWeighted(image, 1.0, rain_mask, opacity, 0)
+    
+    return degraded_image
+
+# print so I know the code has finished running
+print("complete")
+\end{lstlisting}
+
+\section{CV Dazzle Simulation Script}
+\label{app:cv_dazzle}
+\begin{lstlisting}[language=Python, caption={Python script for CV Dazzle degradation.}, label={lst:cv_dazzle}]
+import cv2
+import numpy as np
+
+# simulates cv dazzle face paint to block facial recognition
+# draws small high contrast shapes
+def apply_cv_dazzle(image, severity_level='light'):
+    
+    # get image dimensions
+    image_height = image.shape[0]
+    image_width = image.shape[1]
+    
+    # map severity to how many shapes
+    if severity_level == 'light':
+        shape_count = 3
+    elif severity_level == 'medium':
+        shape_count = 6
+    elif severity_level == 'heavy':
+        shape_count = 12
+    else:
+        return image
+        
+    # copy the image so don't mess up the original
+    degraded_image = image.copy()
+    
+    # list of black and white colors for high contrast
+    colors = [(0, 0, 0), (255, 255, 255)]
+    
+    # loop to draw each shape
+    for i in range(shape_count):
+        # randomly pick black or white
+        random_index = np.random.randint(0, 2)
+        color = colors[random_index]
+        
+        # pick a starting point for the shape in the middle of the face 
+        start_x = np.random.randint(int(image_width * 0.25), int(image_width * 0.75))
+        start_y = np.random.randint(int(image_height * 0.3), int(image_height * 0.75))
+        
+        # make 3 points for a triangle
+        pts = [[start_x, start_y]]
+        
+        # make the next two points stay close to the start point
+        # this stops the shapes from becoming giant blobs that cover the whole face
+        for j in range(2):
+            x = start_x + np.random.randint(-40, 40)
+            y = start_y + np.random.randint(-40, 40)
+            pts.append([x, y])
+            
+        # opencv needs the points in a numpy array format to draw polygons
+        pts_array = np.array(pts, np.int32)
+        pts_array = pts_array.reshape((-1, 1, 2))
+        
+        # draw the filled shape
+        cv2.fillPoly(degraded_image, [pts_array], color)
+        
+    return degraded_image
+
+# print so I know the code has finished running
+print("complete")
+\end{lstlisting}
+
+\section{Illegal Face Mask Simulation Script}
+\label{app:mask_degradation}
+\begin{lstlisting}[language=Python, caption={Python script for illegal face mask degradation}, label={lst:mask_degradation}]
+import cv2
+import numpy as np
+
+# simulates a person wearing a full ski mask or balaclava
+# draws solid dark shape over the face 
+def apply_illegal_face_mask(image, severity_level='light'):
+    
+    # get image dimensions
+    image_height = image.shape[0]
+    image_width = image.shape[1]
+    
+    # make a copy of the original image to draw on
+    degraded_image = image.copy()
+    
+    # create a black mask to figure out where the holes are
+    # black means mask and white (255) means hole
+    hole_mask = np.zeros((image_height, image_width), dtype=np.uint8)
+    
+    # the lfw dataset is aligned so roughly where the eyes and mouth are
+    # x, y coordinates
+    # based on image dimensions
+    left_eye = (int(image_width * 0.35), int(image_height * 0.45))
+    right_eye = (int(image_width * 0.65), int(image_height * 0.45))
+    mouth = (int(image_width * 0.50), int(image_height * 0.75))
+    center_eyes = (int(image_width * 0.50), int(image_height * 0.45))
+    
+    # severity level based draw different shapes for the holes in the mask
+    if severity_level == 'light':
+        # 3 hole mask (eyes and mouth exposed)
+        cv2.circle(hole_mask, left_eye, 22, 255, -1)
+        cv2.circle(hole_mask, right_eye, 22, 255, -1)
+        # draw an oval for the mouth
+        cv2.ellipse(hole_mask, mouth, (35, 15), 0, 0, 360, 255, -1)
+        
+    elif severity_level == 'medium':
+        # 1 hole mask (one wide opening for both eyes like a ski mask)
+        cv2.ellipse(hole_mask, center_eyes, (60, 25), 0, 0, 360, 255, -1)
+        
+    elif severity_level == 'heavy':
+        #  full mask (only tiny holes for the eyes)
+        cv2.ellipse(hole_mask, left_eye, (20, 10), 0, 0, 360, 255, -1)
+        cv2.ellipse(hole_mask, right_eye, (20, 10), 0, 0, 360, 255, -1)
+        
+    else:
+        return image
+        
+    # everywhere the hole_mask is black (0), change the image pixel to dark grey
+    # bgr colour format for the dark grey mask: (30, 30, 30)
+    degraded_image[hole_mask == 0] = (30, 30, 30)
+    
+    return degraded_image
+
+print("complete")
+\end{lstlisting}
+
+\section{Legal Face Covering Simulation Script}
+\label{app:legal_face_covering}
+\begin{lstlisting}[language=Python, caption={Python script for legal face covering degration.}, label={lst:legal_face_covering}]
+import cv2
+import numpy as np
+
+# simulates a person wearing a face covering like a scarf
+# draws a solid block over the bottom of the image based on how high the scarf is pulled
+def apply_legal_face_covering(image, severity_level='light'):
+    
+    # get the image dimensions
+    image_height = image.shape[0]
+    image_width = image.shape[1]
+    
+    # lfw dataset is pre aligned the faces are always centered
+    # this means i can use fixed y-coordinates to cover the face
+    if severity_level == 'light':
+        # covers just the chin (starts at 70% down the image)
+        cover_height = int(image_height * 0.70)
+    elif severity_level == 'medium':
+        # covers over the mouth (starts at 60% down the image)
+        cover_height = int(image_height * 0.60)
+    elif severity_level == 'heavy':
+        # covers right up to the eyes (starts at 50% down the image)
+        cover_height = int(image_height * 0.50)
+    else:
+        return image
+        
+    # make a copy of the image don't overwrite the original
+    degraded_image = image.copy()
+    
+    # draw a dark rectangle over the bottom part of the face
+    # format is (image, top left corner bottom right corner, colour_bgr, thickness=-1 for filled)
+    cv2.rectangle(degraded_image, (0, cover_height), (image_width, image_height), (40, 40, 40), -1)
+    
+    return degraded_image
+
+# print so I know the code has finished running
+print("complete")
+\end{lstlisting}
+
+\chapter{Architectural Process Flowcharts}
+
+\section{End-to-End System Architecture Process Diagram}
+\label{app:system_architecture_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the evaluation pipeline. The code structures the parallel processing architecture across five distinct stages: synthetic dataset generation, MTCNN face detection, FaceQnet image quality assessment, Siamese identity verification, and operational mapping.}, label={fig:app_mermaid_system_architecture}]
+---
+config:
+  theme: redux
+  look: neo
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart TB
+ subgraph Stage0["Stage 0: Synthetic degradation generation"]
+        B["Apply Synthetic Degradations"]
+        A[("Clean Baseline Dataset")]
+        C[("Degraded Test Dataset")]
+  end
+ subgraph Stage1["Stage 1: Face detection (MTCNN)"]
+        D["MTCNN: Detect Bounding Box & Crop"]
+        E["Pad to Square Aspect Ratio"]
+        F(["224x224 RGB Tensors"])
+  end
+ subgraph Stage2["Stage 2: Image Quality Assessment"]
+        G["FaceQnet_v1_patch2 Inference"]
+        H(["Quality Score: 0.0 to 1.0"])
+  end
+ subgraph Stage3["Stage 3: Siamese Identity Verification"]
+        I1["EfficientNet-B0: Anchor Pass"]
+        I2["EfficientNet-B0: Test Pass"]
+        J1["Extract 512D Embedding"]
+        J2["Extract 512D Embedding"]
+        K1["L2 Normalisation"]
+        K2["L2 Normalisation"]
+        L["Calculate Pairwise Euclidean Distance"]
+        M(["Euclidean Distance Score"])
+  end
+ subgraph Stage4["Stage 4: Operational Mapping"]
+        N["Merge Quality Scores with Distance Metrics"]
+        O["Compare Distances against EER Thresholds"]
+        P(["Export False Positive Rates"])
+  end
+    A --> B
+    B --> C
+    A -- Anchor Image --> D
+    C -- Test Image --> D
+    D --> E
+    E --> F
+    F --> G & I1 & I2
+    G --> H
+    I1 --> J1
+    I2 --> J2
+    J1 --> K1
+    J2 --> K2
+    K1 --> L
+    K2 --> L
+    L --> M
+    H --> N
+    M --> N
+    N --> O
+    O --> P
+
+    style Stage0 fill:#FFE0B2
+    style Stage1 fill:#FFF9C4
+    style Stage3 fill:#C8E6C9
+    style Stage2 fill:#BBDEFB
+    style Stage4 fill:#E1BEE7
+\end{lstlisting}
+
+\section{Image Scoring Pipeline Process Diagram}
+\label{app:image_scoring_pipeline_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the image scoring architecture. The code couples MTCNN face detection (Stage 1) with FaceQnet quality assessment (Stage 2), modelling the tensor normalisation parameters for bounding box alongside the bypass routing that assigns a zero quality score for detection failures.}, label={fig:app_mermaid_image_scoring_pipeline}]
+---
+config:
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  theme: redux-color
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart LR
+ subgraph S1["Stage 1: Face Detection (MTCNN)"]
+    direction TB
+        C{"Face Detected?"}
+        B["MTCNN Face Detection"]
+        E["Extract Bounding Box & Crop"]
+        F["Pad to Square Aspect Ratio"]
+        G["Resize to 224x224 & Add Batch Dimension"]
+  end
+ subgraph S2["Stage 2: Image Quality Assessment (FaceQnet)"]
+    direction TB
+        I(["Terminal Outcome:<br>Quality Score in range 0.0 to 1.0"])
+        H["FaceQnet Forward Pass"]
+        D(["Terminal Outcome:<br>Quality Score = 0.0"])
+  end
+    A(["Input Image"]) --> B
+    B --> C
+    C -- Yes --> E
+    E --> F
+    F --> G
+    H --> I
+    C -- No --> D
+    G --> H
+
+     I:::Class_02
+     D:::Rose
+    classDef Rose stroke-width:1px, stroke-dasharray:none, stroke:#FF5978, fill:#FFDFE5, color:#8E2236
+    classDef Class_02 fill:#C8E6C9, stroke:#00C853
+\end{lstlisting}
+
+\section{Dataset Triplet Generation Process Diagram}
+\label{app:dataset_triplet_generation_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the dataset triplet generation pipeline. The code structures into three phases: dataset initialisation, triplet selection strict negative label mismatching, and image processing conditional tensor transformations.}, label={fig:app_mermaid_dataset_triplet_generation}]
+---
+config:
+  layout: elk
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  theme: redux-color
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart TB
+ subgraph S1["Dataset Initialisation"]
+    direction LR
+        B@{ label: "Filter degraded<br>to 'light'<br>severity" }
+        A["Load Pandas<br>DataFrames"]
+        C["Group by<br>person_name<br>into dictionary"]
+        D["Generate list of<br>unique identities"]
+  end
+ subgraph S2["Triplet Selection"]
+    direction LR
+        F["Positive:<br>random.choice<br>from Anchor dict"]
+        E["Extract Anchor<br>from<br>baseline_df at<br>idx"]
+        G["Negative Label:<br>random.choice<br>from identities"]
+        H{"Label == Anchor<br>Match?"}
+        I["Negative:<br>random.choice<br>from Negative<br>dict"]
+        J(["Paths Selected"])
+  end
+ subgraph S3["Image Processing"]
+    direction LR
+        L["cv2.cvtColor<br>BGR to RGB"]
+        K["cv2.imread<br>images"]
+        M{"self.transform<br>defined?"}
+        N["Keep original<br>arrays"]
+        O["Apply<br>transforms"]
+        P(["Return Anchor,<br>Positive,<br>Negative"])
+  end
+    A --> B
+    B --> C
+    C --> D
+    E --> F
+    F --> G
+    G --> H
+    H -- Yes --> G
+    H -- No --> I
+    I --> J
+    K --> L
+    L --> M
+    M -- No --> N
+    M -- Yes --> O
+    N --> P
+    O --> P
+    S1 --> S2
+    S2 --> S3
+
+    B@{ shape: rect}
+    style S1 fill:#BBDEFB,stroke:#000000
+    style S2 fill:#FFCDD2,stroke:#000000
+    style S3 fill:#FFF9C4,stroke:#000000
+\end{lstlisting}
+
+\section{Metric Learning Optimisation Process Diagram}
+\label{app:metric_learning_optimization_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining learning optimisation. The code structures the Euclidean distance calculations between anchor, positive, and negative embeddings, models margin loss components, and maps the backpropagation of error gradients weight updates.}, label={fig:app_mermaid_metric_learning_optimization}]
+---
+config:
+  flowchart:
+    rankSpacing: 30
+    nodeSpacing: 30
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart LR
+    A1(["Anchor Embedding"]) --> B1["Calculate Distance:<br>Anchor vs Positive"] & B2["Calculate Distance:<br>Anchor vs Negative"]
+    A2(["Positive Embedding"]) --> B1
+    A3(["Negative Embedding"]) --> B2
+    B1 --> C1["Positive Loss Component<br>is_match_label = 1<br>Minimise distance squared"]
+    B2 --> C2["Negative Loss Component<br>is_match_label = 0<br>Penalise max(0, margin - distance)²"]
+    C1 --> D["Combine and Calculate<br>Mean Batch Loss"]
+    C2 --> D
+    D --> E["Backpropagation of Error Gradients"]
+    E --> F(["Adam Optimiser Updates Network Weights"])
+
+     A3:::stage1
+     A1:::stage1
+     A2:::stage1
+     B2:::stage2
+     B1:::stage2
+     C2:::stage3
+     C1:::stage3
+     D:::stage3
+     E:::stage4
+     F:::stage4
+    classDef stage1 fill:#f3e5f5,stroke:#9c27b0,stroke-width:1px
+    classDef stage2 fill:#e0f2f1,stroke:#009688,stroke-width:1px
+    classDef stage3 fill:#fff3e0,stroke:#ff9800,stroke-width:1px
+    classDef stage4 fill:#e3f2fd,stroke:#2196f3,stroke-width:1px
+\end{lstlisting}
+
+\section{Neural Network Training Loop Process Diagram}
+\label{app:training_loop_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the PyTorch neural network training loop. The code structurally maps the sequential execution phases encompassing epoch initialisation, batch level triplet tensor processing, contrastive loss calculation, gradient backpropagation, and terminal metric aggregation.}, label={fig:app_mermaid_training_loop}]
+---
+config:
+  layout: elk
+  look: neo
+  theme: redux
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart TB
+ subgraph S1["Epoch Setup"]
+    direction LR
+        B["Init epoch_loss<br>= 0.0"]
+        A["model.train"]
+  end
+ subgraph S2["Batch Loop"]
+    direction LR
+        D["Move Tensors to<br>Device"]
+        C["Load Anchor,<br>Positive,<br>Negative"]
+        E["Forward Pass:<br>Generate 3x<br>Embeddings"]
+  end
+ subgraph S3["Loss Calculation"]
+    direction LR
+        G["Calc Match &amp;<br>Mismatch Loss"]
+        F["Generate<br>Labels: 1s &amp; 0s"]
+        H["Sum Total Batch<br>Loss"]
+  end
+ subgraph S4["Backpropagation"]
+    direction LR
+        J["loss.backward"]
+        I["optimiser.zero_grad"]
+        K["optimiser.step"]
+  end
+ subgraph S5["Metrics Tracking"]
+    direction LR
+        M["Update tqdm<br>postfix"]
+        L["Add loss.item to<br>epoch_loss"]
+  end
+    A --> B
+    C --> D
+    D --> E
+    F --> G
+    G --> H
+    I --> J
+    J --> K
+    L --> M
+    S1 --> S2
+    S2 --> S3
+    S3 --> S4
+    S4 --> S5
+    S5 -- Next Batch --> S2
+    S5 -- End of Dataloader --> Z(["Return Average<br>Epoch Loss"])
+
+    style S1 fill:#BBDEFB
+    style S2 fill:#E1BEE7
+    style S3 fill:#FFF9C4
+    style S4 fill:#FFCDD2
+    style S5 fill:#BDBCCC
+    style Z fill:#C8E6C9
+\end{lstlisting}
+
+\section{Neural Network Validation Loop Process Diagram}
+\label{app:validation_loop_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the PyTorch neural network validation loop. The code structurally maps the sequential execution phases encompassing evaluation mode initialisation with disable gradient tracking, batch level triplet tensor processing, contrastive loss calculation, and terminal metric aggregation.}, label={fig:app_mermaid_validation_loop}]
+---
+config:
+  layout: elk
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart TB
+ subgraph S1["Epoch Setup"]
+    direction LR
+        B["Init epoch_loss<br>= 0.0"]
+        A["model.eval"]
+        C["Apply<br>torch.no_grad"]
+  end
+ subgraph S2["Batch Loop"]
+    direction LR
+        E["Move Tensors to<br>Device"]
+        D["Load Anchor,<br>Positive,<br>Negative"]
+        F["Forward Pass:<br>Generate 3x<br>Embeddings"]
+  end
+ subgraph S3["Loss Calculation"]
+    direction LR
+        H["Calc Match &amp;<br>Mismatch Loss"]
+        G["Generate<br>Labels: 1s &amp; 0s"]
+        I["Sum Total Batch<br>Loss"]
+  end
+ subgraph S4["Metrics Tracking"]
+    direction LR
+        J["Add loss.item to<br>epoch_loss"]
+  end
+    A --> B
+    B --> C
+    D --> E
+    E --> F
+    G --> H
+    H --> I
+    S1 --> S2
+    S2 --> S3
+    S3 --> S4
+    S4 -- Next Batch --> S2
+    S4 -- End of Dataloader --> Z(["Return Average<br>Epoch Loss"])
+
+     B:::block
+     A:::block
+     C:::block
+     E:::block
+     D:::block
+     F:::block
+     H:::block
+     G:::block
+     I:::block
+     J:::block
+     S1:::stage
+     S2:::stage
+     S3:::stage
+     S4:::stage
+    classDef block fill:#fdfdfd,stroke:#333333,stroke-width:1px
+    classDef stage fill:#f8f9fa,stroke:#999999,stroke-width:1px
+    style S1 fill:#cccccc
+    style S2 fill:#FFE0B2
+    style S3 fill:#BBDEFB
+    style S4 fill:#FFCDD2
+    style Z fill:#C8E6C9
+\end{lstlisting}
+
+\section{Siamese Network Triplet Architecture Diagram}
+\label{app:siamese_network_triplet_architecture_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the Siamese network triplet processing architecture. The code structurally maps the parallel forward passes of anchor, positive, and negative image tensors through a weight-shared embedding backbone, detailing the extraction of embeddings, pairwise distance computations, and the application of a margin based contrastive loss objective.}, label={fig:app_mermaid_siamese_network_triplet_architecture}]
+---
+config:
+  layout: elk
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart TB
+ subgraph Shared["Weight-Shared Embedding Network"]
+    direction LR
+        N_P["Backbone<br>Pooling<br>Projection Layer<br>Normalisation"]
+        N_A["Backbone<br>Pooling<br>Projection Layer<br>Normalisation"]
+        N_N["Backbone<br>Pooling<br>Projection Layer<br>Normalisation"]
+  end
+    I_P(["Positive Image"]) --> N_P
+    I_A(["Anchor Image"]) --> N_A
+    I_N(["Negative Image"]) --> N_N
+    N_P --> E_P(["Positive Embedding"])
+    N_A --> E_A(["Anchor Embedding"])
+    N_N --> E_N(["Negative Embedding"])
+    E_P --> D_Pos["Distance Computation:<br>Anchor-Positive"]
+    E_A --> D_Pos & D_Neg["Distance Computation:<br>Anchor-Negative"]
+    E_N --> D_Neg
+    D_Pos --> Loss["Contrastive Loss<br><b>Decision Boundary = Margin</b>"]
+    D_Neg --> Loss
+
+     N_P:::block
+     N_A:::block
+     N_N:::block
+     I_P:::Class_04
+     I_A:::Peach
+     I_N:::Rose
+     E_P:::Class_04
+     E_A:::Peach
+     E_N:::Rose
+     D_Pos:::block
+     D_Neg:::block
+     Loss:::Ash
+    classDef block fill:#fdfdfd,stroke:#333333,stroke-width:1px
+    classDef sharedBox fill:#f3e5f5,stroke:#9c27b0,stroke-width:2px,stroke-dasharray: 4 4
+    classDef Peach stroke-width:1px, stroke-dasharray:none, stroke:#FBB35A, fill:#FFEFDB, color:#8F632D
+    classDef Class_04 fill:#C8E6C9, stroke:#00C853
+    classDef Rose stroke-width:1px, stroke-dasharray:none, stroke:#FF5978, fill:#FFDFE5, color:#8E2236
+    classDef Ash stroke-width:1px, stroke-dasharray:none, stroke:#999999, fill:#EEEEEE, color:#000000
+\end{lstlisting}
+
+\section{Training Execution Pipeline Process Diagram}
+\label{app:training_run_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the overarching model training execution pipeline. The code structurally maps the initialisation phase, the sequential execution of training and validation epochs, and the conditional model checkpointing logic that saves optimised network parameters upon achieving a progressively lower validation loss.}, label={fig:app_mermaid_training_run}]
+---
+config:
+  layout: elk
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart TB
+ subgraph S1["Training Setup"]
+    direction LR
+        B["Init best_validation_loss<br>= infinity"]
+        A["os.makedirs<br>Save Directory"]
+  end
+ subgraph S2["Epoch Execution"]
+    direction LR
+        D["Run validate_one_epoch"]
+        C["Run train_one_epoch"]
+        E["Print Epoch<br>Loss Metrics"]
+  end
+ subgraph S3["Model Checkpointing"]
+    direction LR
+        F{"validation_loss &lt;<br>best_validation_loss?"}
+        G["Update<br>best_validation_loss"]
+        H["torch.save<br>model.state_dict"]
+        I["Skip Checkpoint<br>Save"]
+  end
+    A --> B
+    C --> D
+    D --> E
+    F -- Yes --> G
+    G --> H
+    F -- No --> I
+    S1 --> S2
+    S2 --> S3
+    S3 -- Next Epoch --> S2
+    S3 -- total_epochs Reached --> Z(["Training Complete:<br>Return Model"])
+
+     B:::block
+     A:::block
+     D:::block
+     C:::block
+     E:::block
+     F:::block
+     G:::block
+     H:::block
+     I:::block
+     S1:::stage
+     S2:::stage
+     S3:::stage
+    classDef block fill:#fdfdfd,stroke:#333333,stroke-width:1px
+    classDef stage fill:#f8f9fa,stroke:#999999,stroke-width:1px
+    style S1 fill:#FFF9C4
+    style S2 fill:#E1BEE7
+    style S3 fill:#BBDEFB
+    style Z fill:#C8E6C9
+\end{lstlisting}
+
+\section{Operational Threshold Mapping Process Diagram}
+\label{app:threshold_mapping_code}
+
+\begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the operational threshold mapping pipeline. The code structurally maps a three stage sequence encompassing initial data preparation and metric merging, FPR mapping by FaceQnet quality bins, and the terminal calculation of minimum safe operational thresholds enforced by a stringent 0.71\% error limit.}, label={fig:app_mermaid_threshold_mapping}]
+---
+config:
+  layout: elk
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  theme: redux
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+---
+flowchart TB
+ subgraph S1["Stage 1: Data Preparation & Merging"]
+    direction LR
+        B["Filter Negative Pairs:<br>ground_truth == 0"]
+        A["Load &amp; Clean Datasets:<br>Quality, Distances, Thresholds"]
+        C["Aggregate Mean Quality &amp;<br>Merge with Distance Metrics"]
+  end
+ subgraph S2["Stage 2: False Positive Rate (FPR) Mapping"]
+    direction LR
+        E["Flag False Positives:<br>distance &lt;= optimal_distance"]
+        D["Bin FaceQnet Scores<br>in 0.05 Increments"]
+        F["Calculate Actual FPR &amp;<br>Check Operational Limits"]
+  end
+ subgraph S3["Stage 3: Minimum Safe Threshold Calculation"]
+    direction LR
+        H["Extract Top Edge of<br>Highest Failing Bin"]
+        G["Identify Bins Exceeding<br>0.71% FPR Limits"]
+        I(["Export Summary Table:<br>Minimum Safe Thresholds"])
+  end
+    A --> B
+    B --> C
+    D --> E
+    E --> F
+    G --> H
+    H --> I
+    S1 --> S2
+    S2 --> S3
+
+    style I fill:#C8E6C9
+    style S1 fill:#BBDEFB
+    style S2 fill:#FFCDD2
+    style S3 fill:#FFF9C4
+\end{lstlisting}
+
+\chapter{Evaluation Findings}
+\section{Statistical Summary}
+\label{app:faceqnet_statistics}
+{
+\small
+\begin{longtable}{llrrr}
+\caption{Complete statistical analysis of baseline and degraded images.}
+\label{tab:app_faceqnet_performance} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Sample} & \textbf{Mean Drop} & \textbf{Std. Drop} \\ \midrule
+\endfirsthead
+\multicolumn{5}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Sample} & \textbf{Mean Drop} & \textbf{Std. Drop} \\ \midrule
+\endhead
+\midrule \multicolumn{5}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+CCTV & Light & 9,923 & 0.0390 & 0.0530 \\
+~ & Medium & 9,923 & 0.0920 & 0.0800 \\
+~ & Heavy & 9,923 & 0.1520 & 0.2520 \\
+\midrule
+Compression & Light & 9,923 & 0.0100 & 0.0290 \\
+~ & Medium & 9,923 & 0.0140 & 0.0330 \\
+~ & Heavy & 9,923 & 0.0430 & 0.0530 \\
+\midrule
+CV Dazzle & Light & 9,923 & 0.0680 & 0.0900 \\
+~ & Medium & 9,923 & 0.1400 & 0.1370 \\
+~ & Heavy & 9,923 & 0.2520 & 0.1780 \\
+\midrule
+Illegal Face Mask & Light & 9,923 & 0.4370 & 0.0870 \\
+~ & Medium & 9,923 & 0.1530 & 0.1710 \\
+~ & Heavy & 9,923 & 0.4370 & 0.0890 \\
+\midrule
+ISO Noise & Light & 9,923 & 0.0490 & 0.0470 \\
+~ & Medium & 9,923 & 0.1190 & 0.0940 \\
+~ & Heavy & 9,923 & 0.3290 & 0.1800 \\
+\midrule
+Legal Face Covering & Light & 9,923 & 0.0070 & 0.0340 \\
+~ & Medium & 9,923 & 0.0260 & 0.0700 \\
+~ & Heavy & 9,923 & 0.1160 & 0.1630 \\
+\midrule
+Motion Blur & Light & 9,923 & 0.2180 & 0.2200 \\
+~ & Medium & 9,923 & 0.4120 & 0.1360 \\
+~ & Heavy & 9,923 & 0.4350 & 0.0940 \\
+\midrule
+Poor Lighting & Light & 9,923 & -0.0140 & 0.0460 \\
+~ & Medium & 9,923 & 0.0410 & 0.0610 \\
+~ & Heavy & 9,923 & 0.2110 & 0.1730 \\
+\midrule
+Rain & Light & 9,923 & 0.0300 & 0.0460 \\
+~ & Medium & 9,923 & 0.1210 & 0.0830 \\
+~ & Heavy & 9,923 & 0.4200 & 0.1200 \\
+\midrule
+Wide Angle & Light & 9,923 & 0.0060 & 0.0290 \\
+~ & Medium & 9,923 & 0.0100 & 0.0350 \\
+~ & Heavy & 9,923 & 0.0140 & 0.0420 \\
+\end{longtable}
+}
+
+
+\section{MTCNN Detection Statistics}
+\label{app:mtcnn_statistics}
+{
+\small
+\begin{longtable}{llrrr}
+\caption{Complete MTCNN face detection performance dataset.}
+\label{tab:app_mtcnn_performance} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Sample} & \textbf{Valid Det.} & \textbf{Success (\%)} \\ \midrule
+\endfirsthead
+\multicolumn{5}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Sample} & \textbf{Valid Det.} & \textbf{Success (\%)} \\ \midrule
+\endhead
+\midrule \multicolumn{5}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+CCTV & Light & 9,923 & 9,923 & 100.00 \\
+ & Medium & 9,923 & 9,905 & 99.82 \\
+ & Heavy & 9,923 & 5,836 & 58.81 \\
+\midrule
+Compression & Light & 9,923 & 9,921 & 99.98 \\
+ & Medium & 9,923 & 9,922 & 99.99 \\
+ & Heavy & 9,923 & 9,921 & 99.98 \\
+\midrule
+CV Dazzle & Light & 9,923 & 9,664 & 97.39 \\
+ & Medium & 9,923 & 8,775 & 88.43 \\
+ & Heavy & 9,923 & 6,027 & 60.74 \\
+\midrule
+Illegal Face Mask & Light & 9,923 & 134 & 1.35 \\
+ & Medium & 9,923 & 7,795 & 78.56 \\
+ & Heavy & 9,923 & 148 & 1.49 \\
+\midrule
+ISO Noise & Light & 9,923 & 9,921 & 99.98 \\
+ & Medium & 9,923 & 9,571 & 96.45 \\
+ & Heavy & 9,923 & 3,388 & 34.14 \\
+\midrule
+Legal Face Covering & Light & 9,923 & 9,916 & 99.93 \\
+ & Medium & 9,923 & 9,841 & 99.17 \\
+ & Heavy & 9,923 & 8,321 & 83.86 \\
+\midrule
+Motion Blur & Light & 9,923 & 5,537 & 55.80 \\
+ & Medium & 9,923 & 730 & 7.36 \\
+ & Heavy & 9,923 & 173 & 1.74 \\
+\midrule
+Poor Lighting & Light & 9,923 & 9,922 & 99.99 \\
+ & Medium & 9,923 & 9,907 & 99.84 \\
+ & Heavy & 9,923 & 7,048 & 71.03 \\
+\midrule
+Rain & Light & 9,923 & 9,923 & 100.00 \\
+ & Medium & 9,923 & 9,765 & 98.41 \\
+ & Heavy & 9,923 & 544 & 5.48 \\
+\midrule
+Wide Angle & Light & 9,923 & 9,922 & 99.99 \\
+ & Medium & 9,923 & 9,923 & 100.00 \\
+ & Heavy & 9,923 & 9,922 & 99.99 \\
+\end{longtable}
+}
+
+
+
+\section{FaceQnet Quality Score Statistics}
+\label{app:faceqnet_stats} 
+
+{
+\small 
+\begin{longtable}{llrrrrr}
+\caption{Complete FaceQnet quality score degradation performance dataset.}
+\label{tab:app_faceqnet_stats} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Sample} & \textbf{Mean Base} & \textbf{Mean Deg.} & \textbf{Drop} & \textbf{Std Dev} \\ \midrule
+\endfirsthead
+\multicolumn{7}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Sample} & \textbf{Mean Base} & \textbf{Mean Deg.} & \textbf{Drop} & \textbf{Std Dev} \\ \midrule
+\endhead
+\midrule \multicolumn{7}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+CCTV & Light & 9,923 & 0.4430 & 0.4040 & 0.0390 & 0.0530 \\
+ & Medium & 9,923 & 0.4430 & 0.3510 & 0.0920 & 0.0800 \\
+ & Heavy & 9,923 & 0.4430 & 0.2900 & 0.1520 & 0.2520 \\
+\midrule
+Compression & Light & 9,923 & 0.4430 & 0.4320 & 0.0100 & 0.0290 \\
+ & Medium & 9,923 & 0.4430 & 0.4290 & 0.0140 & 0.0330 \\
+ & Heavy & 9,923 & 0.4430 & 0.3990 & 0.0430 & 0.0530 \\
+\midrule
+CV Dazzle & Light & 9,923 & 0.4430 & 0.3750 & 0.0680 & 0.0900 \\
+ & Medium & 9,923 & 0.4430 & 0.3030 & 0.1400 & 0.1370 \\
+ & Heavy & 9,923 & 0.4430 & 0.1910 & 0.2520 & 0.1780 \\
+\midrule
+Illegal Face Mask & Light & 9,923 & 0.4430 & 0.0050 & 0.4370 & 0.0870 \\
+ & Medium & 9,923 & 0.4430 & 0.2890 & 0.1530 & 0.1710 \\
+ & Heavy & 9,923 & 0.4430 & 0.0060 & 0.4370 & 0.0890 \\
+\midrule
+ISO Noise & Light & 9,923 & 0.4430 & 0.3940 & 0.0490 & 0.0470 \\
+ & Medium & 9,923 & 0.4430 & 0.3230 & 0.1190 & 0.0940 \\
+ & Heavy & 9,923 & 0.4430 & 0.1140 & 0.3290 & 0.1800 \\
+\midrule
+Legal Face Covering & Light & 9,923 & 0.4430 & 0.4360 & 0.0070 & 0.0340 \\
+ & Medium & 9,923 & 0.4430 & 0.4170 & 0.0260 & 0.0700 \\
+ & Heavy & 9,923 & 0.4430 & 0.3260 & 0.1160 & 0.1630 \\
+\midrule
+Motion Blur & Light & 9,923 & 0.4430 & 0.2250 & 0.2180 & 0.2200 \\
+ & Medium & 9,923 & 0.4430 & 0.0310 & 0.4120 & 0.1360 \\
+ & Heavy & 9,923 & 0.4430 & 0.0070 & 0.4350 & 0.0940 \\
+\midrule
+Poor Lighting & Light & 9,923 & 0.4430 & 0.4570 & -0.0140 & 0.0460 \\
+ & Medium & 9,923 & 0.4430 & 0.4020 & 0.0410 & 0.0610 \\
+ & Heavy & 9,923 & 0.4430 & 0.2310 & 0.2110 & 0.1730 \\
+\midrule
+Rain & Light & 9,923 & 0.4430 & 0.4130 & 0.0300 & 0.0460 \\
+ & Medium & 9,923 & 0.4430 & 0.3220 & 0.1210 & 0.0830 \\
+ & Heavy & 9,923 & 0.4430 & 0.0230 & 0.4200 & 0.1200 \\
+\midrule
+Wide Angle & Light & 9,923 & 0.4430 & 0.4360 & 0.0060 & 0.0290 \\
+ & Medium & 9,923 & 0.4430 & 0.4320 & 0.0100 & 0.0350 \\
+ & Heavy & 9,923 & 0.4430 & 0.4280 & 0.0140 & 0.0420 \\
+\end{longtable}
+}
+
+
+\section{Impact of Detection Failures on Sample Size}
+\label{app:sample_size_drop}
+{
+\small
+\begin{longtable}{llrrrr}
+\caption{Impact of MTCNN valid detection filtering on evaluation sample size.} \label{tab:app_sample_size_drop} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Initial Sample} & \textbf{Filtered Sample} & \textbf{Sample Drop} & \textbf{Drop (\%)} \\ \midrule
+\endfirsthead
+\multicolumn{6}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Initial Sample} & \textbf{Filtered Sample} & \textbf{Sample Drop} & \textbf{Drop (\%)} \\ \midrule
+\endhead
+\midrule \multicolumn{6}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+CCTV & Light & 9,923 & 9,923 & 0 & 0.00 \\
+ & Medium & 9,923 & 9,905 & 18 & 0.18 \\
+ & Heavy & 9,923 & 5,836 & 4,087 & 41.19 \\
+\midrule
+Compression & Light & 9,923 & 9,921 & 2 & 0.02 \\
+ & Medium & 9,923 & 9,922 & 1 & 0.01 \\
+ & Heavy & 9,923 & 9,921 & 2 & 0.02 \\
+\midrule
+CV Dazzle & Light & 9,923 & 9,664 & 259 & 2.61 \\
+ & Medium & 9,923 & 8,775 & 1,148 & 11.57 \\
+ & Heavy & 9,923 & 6,027 & 3,896 & 39.26 \\
+\midrule
+Illegal Face Mask & Light & 9,923 & 134 & 9,789 & 98.65 \\
+ & Medium & 9,923 & 7,795 & 2,128 & 21.45 \\
+ & Heavy & 9,923 & 148 & 9,775 & 98.51 \\
+\midrule
+ISO Noise & Light & 9,923 & 9,921 & 2 & 0.02 \\
+ & Medium & 9,923 & 9,571 & 352 & 3.55 \\
+ & Heavy & 9,923 & 3,388 & 6,535 & 65.86 \\
+\midrule
+Legal Face Covering & Light & 9,923 & 9,916 & 7 & 0.07 \\
+ & Medium & 9,923 & 9,841 & 82 & 0.83 \\
+ & Heavy & 9,923 & 8,321 & 1,602 & 16.14 \\
+\midrule
+Motion Blur & Light & 9,923 & 5,537 & 4,386 & 44.20 \\
+ & Medium & 9,923 & 730 & 9,193 & 92.64 \\
+ & Heavy & 9,923 & 173 & 9,750 & 98.26 \\
+\midrule
+Poor Lighting & Light & 9,923 & 9,922 & 1 & 0.01 \\
+ & Medium & 9,923 & 9,907 & 16 & 0.16 \\
+ & Heavy & 9,923 & 7,048 & 2,875 & 28.97 \\
+\midrule
+Rain & Light & 9,923 & 9,923 & 0 & 0.00 \\
+ & Medium & 9,923 & 9,765 & 158 & 1.59 \\
+ & Heavy & 9,923 & 544 & 9,379 & 94.52 \\
+\midrule
+Wide Angle & Light & 9,923 & 9,922 & 1 & 0.01 \\
+ & Medium & 9,923 & 9,923 & 0 & 0.00 \\
+ & Heavy & 9,923 & 9,922 & 1 & 0.01 \\
+\end{longtable}
+}
+
+\section{Siamese Network Separation Statistics}
+\label{app:siamese_separation_stats}
+{
+\small
+\begin{longtable}{llp{1.5cm}ccc}
+\caption{Complete Siamese Network embedding separation performance.}
+\label{tab:app_full_siamese_separation} \\
+\toprule
+\textbf{Performance} & \textbf{Degradation} & \textbf{Severity} & \textbf{Negative} & \textbf{Positive} & \textbf{Separation} \\ \midrule
+\endfirsthead
+\multicolumn{6}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Performance} & \textbf{Degradation} & \textbf{Severity} & \textbf{Negative} & \textbf{Positive} & \textbf{Separation} \\ \midrule
+\endhead
+\midrule \multicolumn{6}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+\textbf{Best} & Wide Angle & Medium & 1.3960 & 0.2258 & \textbf{1.1702} \\
+(Separation $> 1.10$) & & & & & \\
+& Compression & Medium & 1.3478 & 0.2172 & \textbf{1.1306} \\
+& CV Dazzle & Medium & 1.3723 & 0.2648 & \textbf{1.1075} \\
+\midrule
+\textbf{High} & Legal Face Covering & Medium & 1.3656 & 0.2842 & \textbf{1.0814} \\
+($1.00 - 1.09$) & & & & & \\
+& Poor Lighting & Medium & 1.3682 & 0.2909 & \textbf{1.0773} \\
+& Wide Angle & Heavy & 1.3618 & 0.2941 & \textbf{1.0677} \\
+& Rain & Medium & 1.3579 & 0.3333 & \textbf{1.0246} \\
+& CV Dazzle & Heavy & 1.3573 & 0.3386 & \textbf{1.0187} \\
+& Compression & Heavy & 1.3560 & 0.3386 & \textbf{1.0174} \\
+\midrule
+\textbf{Mid} & Legal Face Covering & Heavy & 1.3810 & 0.3930 & \textbf{0.9880} \\
+($0.50 - 0.99$) & & & & & \\
+& CCTV & Medium & 1.3664 & 0.4278 & \textbf{0.9386} \\
+& ISO Noise & Medium & 1.3154 & 0.5045 & \textbf{0.8109} \\
+& Motion Blur & Medium & 1.3904 & 0.6792 & \textbf{0.7112} \\
+& Illegal Face Mask & Medium & 1.3701 & 0.7965 & \textbf{0.5736} \\
+\midrule
+\textbf{System Failure} & Poor Lighting & Heavy & 1.3786 & 0.8821 & \textbf{0.4965} \\ & & & & & \\
+& Motion Blur & Heavy & 1.3736 & 0.9148 & \textbf{0.4588} \\
+& CCTV & Heavy & 1.3601 & 0.9892 & \textbf{0.3709} \\
+& Rain & Heavy & 1.3524 & 0.9965 & \textbf{0.3559} \\
+& Illegal Face Mask & Heavy & 1.3468 & 1.0175 & \textbf{0.3293} \\
+& ISO Noise & Heavy & 1.3864 & 1.2887 & \textbf{0.0977} \\
+\end{longtable}
+}
+
+\section{Euclidean Distance Summary Statistics}
+\label{app:euclidean_stats}
+
+{
+\small
+\begin{longtable}{llrrrrrr}
+\caption{Complete summary statistics for Euclidean distances.}
+\label{tab:app_euclidean_stats} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Count} & \textbf{Mean} & \textbf{Median} & \textbf{Min} & \textbf{Max} & \textbf{Std Dev} \\ \midrule
+\endfirsthead
+\multicolumn{8}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Count} & \textbf{Mean} & \textbf{Median} & \textbf{Min} & \textbf{Max} & \textbf{Std Dev} \\ \midrule
+\endhead
+\midrule \multicolumn{8}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+CCTV & Medium & 1,031 & 0.9012 & 0.8165 & 0.0759 & 1.8502 & 0.5391 \\
+ & Heavy & 1,031 & 1.1741 & 1.2222 & 0.2551 & 1.8450 & 0.3524 \\
+\midrule
+CV Dazzle & Medium & 939 & 0.8392 & 0.7846 & 0.0369 & 1.8315 & 0.6039 \\
+ & Heavy & 990 & 0.8479 & 0.7100 & 0.0414 & 1.8805 & 0.5718 \\
+\midrule
+Compression & Medium & 1,008 & 0.7971 & 0.6529 & 0.0307 & 1.9409 & 0.6161 \\
+ & Heavy & 1,012 & 0.8483 & 0.7397 & 0.0652 & 1.8716 & 0.5659 \\
+\midrule
+ISO Noise & Medium & 972 & 0.9158 & 0.8508 & 0.0805 & 1.8277 & 0.5025 \\
+ & Heavy & 1,026 & 1.3372 & 1.3774 & 0.4561 & 1.8865 & 0.2274 \\
+\midrule
+Illegal Face Mask & Medium & 1,010 & 1.0850 & 1.1000 & 0.1684 & 1.8882 & 0.4124 \\
+ & Heavy & 960 & 1.1773 & 1.2029 & 0.2415 & 1.8350 & 0.3446 \\
+\midrule
+Legal Face Covering & Medium & 951 & 0.7970 & 0.5866 & 0.0423 & 1.8654 & 0.5921 \\
+ & Heavy & 932 & 0.9188 & 0.8962 & 0.0549 & 1.8945 & 0.5547 \\
+\midrule
+Motion Blur & Medium & 990 & 1.0391 & 1.0749 & 0.0655 & 1.8370 & 0.4662 \\
+ & Heavy & 1,007 & 1.1330 & 1.1786 & 0.1222 & 1.8780 & 0.3964 \\
+\midrule
+Poor Lighting & Medium & 1,027 & 0.8615 & 0.7885 & 0.0477 & 1.8388 & 0.5937 \\
+ & Heavy & 966 & 1.1155 & 1.1593 & 0.1264 & 1.8178 & 0.3852 \\
+\midrule
+Rain & Medium & 974 & 0.8771 & 0.7858 & 0.0558 & 1.8969 & 0.5761 \\
+ & Heavy & 1,039 & 1.1592 & 1.1854 & 0.2683 & 1.8178 & 0.3325 \\
+\midrule
+Wide Angle & Medium & 968 & 0.8170 & 0.5727 & 0.0418 & 1.8921 & 0.6323 \\
+ & Heavy & 1,013 & 0.8221 & 0.5883 & 0.0453 & 1.8833 & 0.5885 \\
+\end{longtable}
+}
+
+\section{ROC Metrics and Classification Thresholds}
+\label{app:auc_eer_stats}
+
+{
+\small
+\begin{longtable}{llrrr}
+\caption{Complete AUC, EER, and Optimal Distance thresholds across all degradations.}
+\label{tab:app_auc_eer_stats} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{AUC} & \textbf{EER} & \textbf{Optimal Distance} \\ \midrule
+\endfirsthead
+\multicolumn{5}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{AUC} & \textbf{EER} & \textbf{Optimal Distance} \\ \midrule
+\endhead
+\midrule \multicolumn{5}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+CCTV & Medium & 0.9830 & 0.0673 & 0.8035 \\
+ & Heavy & 0.8061 & 0.2626 & 1.2226 \\
+\midrule
+CV Dazzle & Medium & 0.9942 & 0.0308 & 0.6952 \\
+ & Heavy & 0.9888 & 0.0566 & 0.7003 \\
+\midrule
+Compression & Medium & 0.9961 & 0.0271 & 0.5781 \\
+ & Heavy & 0.9930 & 0.0434 & 0.7357 \\
+\midrule
+ISO Noise & Medium & 0.9555 & 0.1034 & 0.8445 \\
+ & Heavy & 0.6168 & 0.4185 & 1.3775 \\
+\midrule
+Illegal Face Mask & Medium & 0.9042 & 0.1693 & 1.0977 \\
+ & Heavy & 0.7821 & 0.2854 & 1.2100 \\
+\midrule
+Legal Face Covering & Medium & 0.9929 & 0.0333 & 0.6954 \\
+ & Heavy & 0.9883 & 0.0544 & 0.7926 \\
+\midrule
+Motion Blur & Medium & 0.9392 & 0.1158 & 1.0606 \\
+ & Heavy & 0.8428 & 0.2338 & 1.1880 \\
+\midrule
+Poor Lighting & Medium & 0.9943 & 0.0368 & 0.6356 \\
+ & Heavy & 0.8809 & 0.1916 & 1.1853 \\
+\midrule
+Rain & Medium & 0.9876 & 0.0561 & 0.6775 \\
+ & Heavy & 0.8148 & 0.2674 & 1.2024 \\
+\midrule
+Wide Angle & Medium & 0.9967 & 0.0245 & 0.5233 \\
+ & Heavy & 0.9917 & 0.0459 & 0.6096 \\
+\end{longtable}
+}
+
+\section{Operational Metrics}
+\label{app:operational_metrics}
+
+{
+\small
+\begin{longtable}{llrrrr}
+\caption{Complete operational metrics across all degradations.}
+\label{tab:app_operational_metrics} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{FPR} \\ \midrule
+\endfirsthead
+\multicolumn{6}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{FPR} \\ \midrule
+\endhead
+\midrule \multicolumn{6}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+CCTV & Medium & 0.9040 & 0.8411 & 0.9941 & 0.1846 \\
+ & Heavy & 0.7274 & 0.7783 & 0.6383 & 0.1829 \\
+\midrule
+CV Dazzle & Medium & 0.9702 & 0.9649 & 0.9735 & 0.0329 \\
+ & Heavy & 0.9414 & 0.9432 & 0.9394 & 0.0566 \\
+\midrule
+Compression & Medium & 0.9702 & 0.9564 & 0.9837 & 0.0426 \\
+ & Heavy & 0.9565 & 0.9695 & 0.9426 & 0.0296 \\
+\midrule
+ISO Noise & Medium & 0.8076 & 0.7239 & 0.9854 & 0.3651 \\
+ & Heavy & 0.5760 & 0.6178 & 0.4159 & 0.2613 \\
+\midrule
+Illegal Face Mask & Medium & 0.8446 & 0.8119 & 0.8944 & 0.2047 \\
+ & Heavy & 0.6979 & 0.7329 & 0.6498 & 0.2511 \\
+\midrule
+Legal Face Covering & Medium & 0.9664 & 0.9606 & 0.9760 & 0.0443 \\
+ & Heavy & 0.9421 & 0.9463 & 0.9289 & 0.0464 \\
+\midrule
+Motion Blur & Medium & 0.8707 & 0.8361 & 0.9182 & 0.1756 \\
+ & Heavy & 0.7498 & 0.7924 & 0.7083 & 0.2046 \\
+\midrule
+Poor Lighting & Medium & 0.9143 & 0.8459 & 1.0000 & 0.1618 \\
+ & Heavy & 0.7857 & 0.8605 & 0.7109 & 0.1300 \\
+\midrule
+Rain & Medium & 0.8984 & 0.8219 & 1.0000 & 0.1915 \\
+ & Heavy & 0.7103 & 0.7865 & 0.6401 & 0.2063 \\
+\midrule
+Wide Angle & Medium & 0.9783 & 0.9712 & 0.9854 & 0.0286 \\
+ & Heavy & 0.9556 & 0.9624 & 0.9492 & 0.0379 \\
+\end{longtable}
+}
+
+\section{Minimum Safe FaceQnet Thresholds}
+\label{app:minimum_safe_thresholds}
+{
+\small % Reduces font size to fit portrait margins
+\begin{longtable}{llc}
+\caption{Minimum safe FaceQnet quality score required to meet the 0.00710 (0.71\%) FMR tolerance baseline across all degradations}
+\label{tab:app_minimum_safe_thresholds} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Minimum Safe FaceQnet Score} \\ \midrule
+\endfirsthead
+\multicolumn{3}{c}%
+{{\bfseries \tablename\ \thetable{} -- continued from previous page}} \\
+\toprule
+\textbf{Degradation} & \textbf{Severity} & \textbf{Minimum Safe FaceQnet Score} \\ \midrule
+\endhead
+\midrule \multicolumn{3}{r}{{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+CCTV & Medium & 0.50 \\
+ & Heavy & 0.55 \\
+\midrule
+CV Dazzle & Medium & 0.55 \\
+ & Heavy & 0.45 \\
+\midrule
+Compression & Medium & 0.65 \\
+ & Heavy & 0.55 \\
+\midrule
+ISO Noise & Medium & 0.55 \\
+ & Heavy & 0.60 \\
+\midrule
+Illegal Face Mask & Medium & 0.60 \\
+ & Heavy & 0.45 \\
+\midrule
+Legal Face Covering & Medium & 0.55 \\
+ & Heavy & 0.50 \\
+\midrule
+Motion Blur & Medium & 0.45 \\
+ & Heavy & 0.25 \\
+\midrule
+Poor Lighting & Medium & 0.65 \\
+ & Heavy & 0.50 \\
+\midrule
+Rain & Medium & 0.60 \\
+ & Heavy & 0.50 \\
+\midrule
+Wide Angle & Medium & 0.50 \\
+ & Heavy & 0.60 \\
+\end{longtable}
+}
+
+\end{appendices}
+
+\end{document}

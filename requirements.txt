@@ -1,0 +1,17 @@
+numpy
+pandas
+scipy
+scikit-learn
+opencv-python
+Pillow
+matplotlib
+seaborn
+torch
+torchvision
+timm
+facenet-pytorch
+mtcnn
+tensorflow
+keras
+jupyter
+nbconvert

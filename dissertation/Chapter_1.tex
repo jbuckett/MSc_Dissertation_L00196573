@@ -1,0 +1,55 @@
+\documentclass[main.tex]{subfiles}
+
+\begin{document}
+\chapter{Introduction}
+Biometric identification within policing has undergone a structural transformation over the past century. Early law enforcement techniques relied on manual classification frameworks, such as Alphonse Bertillon's 19th century anthropometric measurement system in France and Sir Edward Richard Henry's 1900 fingerprint classification scheme in the United Kingdom \parencite{bertillon1889identification, henry1900classification}. Computational automation originated in the mid-1960s through the experiments of Woodrow Bledsoe, who manually recorded facial landmark coordinates to calculate feature distance vectors \parencite{bledsoe1966manmachine_variations}. The domain experienced a fundamental shift in 2014 with the integration of deep learning architectures. By leveraging CNNs trained on large image datasets, deep learning replaced manual feature engineering with feature vector embeddings \parencite{taigman2014deepface}. 
+
+\section{Research Background}
+Law enforcement agencies now deploy deep FRT in three operational uses: Live Facial Recognition (LFR) in real-time video streams, Operator-Initiated Facial Recognition (OIFR) through mobile devices, and Retrospective Facial Recognition (RFR) applied after the fact to recorded footage \parencite{johnson2024police}. In Ireland, the operational demand for FRT has increased alongside an exponential expansion of digital evidence. Manual human review of this evidence creates operational bottlenecks, requiring thousands of personnel hours. An Garda Síochána (AGS) has established retrospective facial recognition as a vital decision support mechanism to accelerate evidence processing and identify suspects \parencite{oireachtas_ai_brief}.
+
+The deployment of biometric technology introduces several ethical, technical, and human rights challenges. Within the European Union and Ireland, the deployment of biometric identification is strictly governed. The EU Artificial Intelligence Act formally designates biometric identification systems as high-risk, mandating strict accuracy, robustness, and demographic fairness safeguards \parencite{eu_ai_act_2024}. The Garda Síochána (Recording Devices) (Amendment) Bill 2026 restricts AGS to retrospective biometric identification for serious offences, prohibiting personnel from acting on biometric outputs unless the footage is verified to be of ``sufficient reliability'' \parencite{oireachtas2026garda_act}.
+
+Despite the high accuracy reported by commercial FRT vendors in controlled settings, real world policing environments can introduce complex visual noise. Environmental elements such as rain and poor lighting, hardware limitations such as file compression, and adversarial factors such as face masks can degrade biometric utility \parencite{bourlai2012evaluating, tremblay2020rain}. FRT architectures often process this degraded footage indiscriminately. Research increasingly focuses on image quality assessment algorithms, such as FaceQnet, to evaluate the biometric utility of an image before it is processed by a network \parencite{hernandez2019faceqnet}. A system that rejects low quality images could reduce false positive matches and demographic discrimination that frequently occur in uncontrolled environments \parencite{AI_council}.
+
+Existing research in this domain faces key limitations. Studies evaluating quality estimators often rely on curated datasets that do not model real world detection failures \parencite{otlik2026implementation}. Other evaluations rely on crowdsourced perceptual data rather than mathematical biometric utility \parencite{su2024going}, or perform static fairness audits that do not propose automated image rejection \parencite{howard2022evaluating}. Such approaches risk producing models that fail to generalise safely when deployed in unconstrained real world law enforcement environments.
+
+The unconstrained nature of Irish policing environments poses significant challenges for effective biometric verification, as commercial FRT algorithms struggle to generalise effectively across severe variations in image quality and demographics \parencite{grother2022frvt}. Existing image quality assessment approaches provide limited operational utility because they are typically evaluated on curated, pre-cropped datasets that are rarely degraded to mimic real-world policing footage. By ignoring images that fail initial face detection due to poor quality, current literature has a blind spot on how these biometric pipelines are used in real life. Existing research does not map image quality directly to the operational performance metrics required by legal frameworks to operate high-risk systems safely \parencite{eu_ai_act_2024}. This gap highlights the need to quantify how the degradation of footage encountered in Irish policing environments can drive algorithmic failure. Employing synthetic degradation as a proxy for unconstrained operational footage, this research introduces a multi-stage evaluation pipeline to establish an automated quality gatekeeper capable of ensuring that AGS complies with the accuracy mandates of the EU AI Act and the Garda Síochána (Recording Devices) (Amendment) Bill 2026.
+
+\section{Purpose}
+The purpose of this research is to develop an evaluation framework that maximises operational safety in FRT deployments by mapping image quality to error limits. By using a staged architecture that integrates MTCNN face detection, FaceQnet quality scoring, and an EfficientNet-B0 Siamese verification network, this work seeks to provide a technical mechanism for automated quality gatekeeping in Irish policing.
+
+\section{Research Questions}
+This dissertation aims to address the following research questions:
+\begin{itemize}
+    \item At what specific level of image degradation does a Siamese Network facial recognition system fail to reliably verify identity under conditions representative of Irish policing environments?
+    \item What minimum threshold of image quality is required to maintain an ``appropriate level of accuracy'' mandated for facial recognition systems operating within Irish policing environments?
+\end{itemize}
+
+\section{Aims and Objectives}
+The aim of this research is to evaluate the reliability of FRT under degraded visual conditions representative of Irish policing environments, and to establish an image quality threshold to comply with the mandates of the EU AI Act and the Garda Síochána (Recording Devices) (Amendment) Bill 2026.
+
+\begin{itemize}
+    \item Analyse recent literature on image quality assessment, biometric verification, and demographic bias to identify the operational gaps that separate academic benchmarks and legal frameworks.
+    \item Develop a synthetic degradation pipeline to generate degraded images across hardware, environmental, and physical profiles to simulate the unconstrained visual noise inherent to Irish policing.
+    \item Investigate evaluation vulnerabilities in FRT pipelines by tracking and quantifying the impact of initial face detection failures on downstream system metrics.
+    \item Determine the relationship between image quality and FRT accuracy by mapping image quality against Siamese network verification performance to identify minimum quality thresholds.
+\end{itemize}
+
+
+\section{Scope and Limitations}
+Data protection constraints prevent validating the framework against real-world AGS operational data. The accuracy and failure states of the Siamese network were demonstrated exclusively on an expanded synthetic dataset. The pipeline relies on synthetic degradation matrices (suc as OpenCV DCT compression and simulated rain). Although these functions replicate image degradation, they do not fully capture the dynamic visual noise inherent to live policing environments. Future evaluation of the proposed quality thresholds against real AGS datasets remains necessary to assess the operational generalisation of an FRT deployment in Ireland. 
+
+\section{Dissertation Outline}
+The remainder of the thesis is structured as follows:
+\begin{itemize}
+    \item \textbf{Chapter 2} begins with a historical background on biometric identification in law enforcement, followed by a review of existing work covering deep learning verification architectures, image quality assessment, and demographic bias audits.
+    
+    \item \textbf{Chapter 3} details the research design and implementation of the multi-stage evaluation pipeline, covering synthetic data generation, MTCNN face detection, FaceQnet scoring, Siamese network verification, and the legal threshold framework.
+    
+    \item \textbf{Chapter 4} provides a evaluation of the pipeline performance, comprising statistical analyses of survivorship bias, network predictive metrics, and operational mapping of quality scores to FMR boundaries.
+    
+    \item \textbf{Chapter 5} concludes the dissertation, synthesising the key findings, outlining direct policy implications for AGS governance frameworks, and suggesting directions for future work regarding algorithmic equitability and the ``wolf effect.''
+\end{itemize}
+
+\end{document}
+

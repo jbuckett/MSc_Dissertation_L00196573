@@ -1,0 +1,13 @@
+degradation_type,severity,faceqnet_bin,mean_euclidean,optimal_threshold,sample_size,operational_failure
+cctv,heavy,"(0.45, 0.5]",0.8880078,1.2226,2.0,False
+cctv,heavy,"(0.5, 0.55]",0.8360831799999999,1.2226,2.0,False
+cctv,medium,"(0.05, 0.1]",0.5547024,0.8035,2.0,False
+cctv,medium,"(0.1, 0.15]",0.34255034,0.8035,1.0,False
+cctv,medium,"(0.15, 0.2]",0.251617305,0.8035,2.0,False
+cctv,medium,"(0.2, 0.25]",0.47138757857142866,0.8034999999999999,14.0,False
+cctv,medium,"(0.25, 0.3]",0.41469258591666663,0.8034999999999999,60.0,False
+cctv,medium,"(0.3, 0.35]",0.47062964817881947,0.8034999999999998,128.0,False
+cctv,medium,"(0.35, 0.4]",0.4015691536916667,0.8034999999999998,128.0,False
+cctv,medium,"(0.4, 0.45]",0.4313533883735312,0.8035,49.0,False
+cctv,medium,"(0.45, 0.5]",0.38084267928571425,0.8034999999999999,14.0,False
+cctv,medium,"(0.6, 0.65]",0.66317755,0.8035,1.0,False

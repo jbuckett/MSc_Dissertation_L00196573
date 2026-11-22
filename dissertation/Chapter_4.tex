@@ -1,0 +1,452 @@
+\documentclass[main.tex]{subfiles}
+
+\begin{document}
+\chapter{Evaluation}
+This chapter presents the evaluation and experimental results of the proposed facial recognition pipeline. Section 4.1 details the experimental setup, dataset configuration using the LFW dataset, and the Siamese network hyperparameter tuning. Section 4.2 evaluates the MTCNN face detection performance, identifying vulnerabilities to the degraded images. Section 4.3 assesses image quality using FaceQnet, examining the overall quality score degradation and the statistical impact of survivorship bias when filtering undetected faces. Section 4.4 analyses the Siamese network's predictive performance and operational viability through metrics such as the Equal Error Rate (EER) and False Positive Rate (FPR) under unfamiliar visual noise. Section 4.5 maps these FaceQnet quality scores to operational error rates against regulatory NIST benchmarks. Finally, Section 4.6 translates these empirical findings into actionable policy, recommending a minimum FaceQnet quality threshold of 0.55 to ensure An Garda Síochána's operational compliance with the EU AI Act.
+
+\section{Experimental Setup and Configuration}
+All experiments were conducted within the Google Colaboratory cloud-based computational environment \parencite{bagane2024google}. Primary network storage architecture relied on Google Drive, which allowed integration with Google Colaboratory \parencite{googledrive}. Hardware acceleration was provided by an NVIDIA Tesla T4 Graphical Processing Unit (GPU) equipped with 16 gigabytes of allocated memory. This configuration was used for the FaceQnet image quality evaluation and the Siamese network iterations.
+
+The implementation was scripted using the Python programming language, as it provides an ideal ecosystem for machine learning and computer vision tasks \parencite{pythontutorial}. The software stack integrated multiple specialised libraries to execute the multi-stage pipeline. The TensorFlow framework was deployed to instantiate and execute the pre-trained FaceQnet v1 quality assessment model \parencite{faceqnet_repo}, while the PyTorch deep learning library was utilised for the definition, parameter optimisation, and evaluation of the EfficientNet-B0 Siamese network architecture \parencite{pytorch_docs}. The facial boundary detection required for FaceQnet scoring was executed using a Multi-task Cascaded Convolutional Networks (MTCNN) implementation \parencite{mtcnn_docs}. Matrix manipulations, image array resizing, and the synthetic application of environmental degradations were facilitated by the OpenCV computer vision library \parencite{opencv_docs}.
+
+
+The official FaceQnet v1.0 weights were obtained as an HDF5 (.h5) file using the \texttt{wget} utility \parencite{hernandez2019faceqnet}. A compatibility issue emerged during instantiation because modern TensorFlow versions strictly prohibit forward slashes in layer names, a naming convention embedded throughout the original FaceQnet configuration \parencite{tensorflow_versions}. To resolve this, a programmatic patch was applied using the HDF5 and JSON libraries (see Appendix~\ref{app:faceqnet_patch}). The internal model configuration dictionary was parsed to locate and iteratively replace all forward slash characters with underscores, permitting successful model loading \parencite{h5py_quick_start}. For the face detection, the MTCNN architecture was deployed \parencite{mtcnn_docs}. This selection deliberately aligned with the original FaceQnet extraction methodology, ensuring that all quality evaluations remained consistent with the established scientific framework \parencite{hernandez2019faceqnet}.
+
+\subsection{Dataset Description}
+The dataset selected for this study was the Labelled Faces in the Wild (LFW) dataset which contains images of people from the web designed for studying the problem of unconstrained face recognition\parencite{lfw_kaggle}. The LFW dataset was acquired directly into a local structured directory using the Kaggle API \parencite{lfw_kaggle}. By default, the dataset nests all images within individual identity subdirectories. Repeatedly navigating this directory tree during training iterations introduced a computational bottleneck. To bypass this I/O latency, a recursive \texttt{glob} module search was implemented to index every JPEG file \parencite{gfg_glob}. This parsing function automatically extracted the identity label from the parent directory, mapped it to the absolute file path, and compiled a lookup table formatted as a \texttt{pandas} DataFrame (see Appendix~\ref{app:dataset_indexing_script}).
+
+\begin{table}[H]
+    \centering
+    \resizebox{\textwidth}{!}{%
+    \begin{tabular}{lll}
+    \toprule
+    \textbf{Person Name} & \textbf{Image Name} & \textbf{Original Path} \\ \midrule
+    Rodrigo\_Borja & \texttt{Rodrigo\_Borja\_0001.jpg} & \texttt{\dots/lfw-deepfunneled/Rodrigo\_Borja/Rodrigo\_Borja\_0001.jpg} \\
+    Rodrigo\_Rato & \texttt{Rodrigo\_Rato\_0001.jpg} & \texttt{\dots/lfw-deepfunneled/Rodrigo\_Rato/Rodrigo\_Rato\_0001.jpg} \\
+    Rodrigo\_de\_la\_Cerna & \texttt{Rodrigo\_de\_la\_Cerna\_0001.jpg} & \texttt{\dots/lfw-deepfunneled/Rodrigo\_de\_la\_Cerna/Rodrigo\_de\_la\_Cerna\_0001.jpg} \\
+    Roel\_Campos & \texttt{Roel\_Campos\_0001.jpg} & \texttt{\dots/lfw-deepfunneled/Roel\_Campos/Roel\_Campos\_0001.jpg} \\ \bottomrule
+    \end{tabular}%
+    }
+    \caption{A representative sample of the LFW dataset index. The parsing script maps each extracted identity label to its corresponding image file and absolute storage path, structuring the data as a \texttt{pandas} DataFrame to ensure efficient batch loading during network training.}
+    \label{tab:dataset_index_snippet}
+\end{table}
+
+\subsection{Dataset Distribution and Filtering}
+The FaceQnet quality scoring pipeline was executed across the full LFW dataset comprising 13,233 images to establish the baseline quality distribution (see Appendix~\ref{app:batch_processing}). To manage computational overhead, baseline quality scores were processed in batches of 100. Progress was checkpointed dynamically by appending directly to a persistent CSV file using \texttt{mode='a'} \parencite{pandas_to_csv}. As illustrated in Figure~\ref{fig:faceqnet_iqr_dist}, the resulting baseline score distribution formed a standard bell curve, with a peak near a quality score of 0.40.
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/FaceQnet Score Distribution with IQR'.png}}
+    \caption{Distribution of baseline FaceQnet quality scores evaluated across the full LFW dataset, establishing the baseline utility bounds.}
+    \label{fig:faceqnet_iqr_dist}
+\end{figure}
+
+To establish a reliable baseline dataset, the quality filtering threshold was set to the 25th percentile (Q1), corresponding to a FaceQnet score of 0.3309 \parencite{gfg_iqr}. Implementing this Q1 cutoff removed 3,308 low quality outliers, to create a filtered baseline dataset comprising 9,923 images (see Figure~\ref{fig:faceqnet_filtered_dist}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{\detokenize{figures/Distribution of Baseline FaceQnet Scores for Filtered Dataset (Q1 and above).png}}
+    \caption{Filtered distribution of baseline FaceQnet quality scores following the removal of lower quartile statistical outliers.}
+    \label{fig:faceqnet_filtered_dist}
+\end{figure}
+
+\subsection{Dataset Expansion}
+Using the filtered dataset comprising 9,923 baseline images, ten distinct degradation functions were systematically applied to simulate conditions representative of unconstrained Irish policing environments (see Table~\ref{tab:degradation_taxonomy}).
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{p{0.35\textwidth} p{0.55\textwidth}}
+    \toprule
+    \textbf{Degradation Category} & \textbf{Degradation Type} \\ \midrule
+    \textbf{Hardware} & CCTV Pixelation \\
+     & Bodycam Motion Blur \\
+     & Wide Angle Lens Distortion \\
+     & ISO Noise \\
+     & Storage Compression \\ \midrule
+    \textbf{Environmental} & Poor Lighting \\
+     & Rain \\ \midrule
+    \textbf{Adversarial \& Physical} & Legal Face Covering (Scarf) \\
+     & Illegal Face Covering (Balaclava / Ski Mask) \\
+     & CV Dazzle (Face Paint) \\ \bottomrule
+    \end{tabular}
+    \caption{Breakdown of the ten environmental, hardware, and adversarial degradation functions applied to the filtered LFW baseline dataset.}
+    \label{tab:degradation_taxonomy}
+\end{table}
+
+Each of the ten degradation functions was programmatically scaled across three severity levels, creating 30 unique conditions per baseline image. This transformation process expanded the filtered dataset into a large scale evaluation dataset comprising 297,690 images (see Table~\ref{tab:dataset_breakdown}).
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{p{0.72\textwidth} r}
+    \toprule
+    \textbf{Dataset Distribution \& Partition Stage} & \textbf{Image Count} \\ \midrule
+    Original LFW dataset ingested & 13,233 \\ 
+    Low quality outliers removed (scores below $Q_1 = 0.3309$) & 3,308 \\ 
+    Filtered baseline dataset retained & 9,923 \\ 
+    Degraded images generated ($9{,}923 \times 10 \text{ types} \times 3 \text{ severities}$) & 297,690 \\ 
+    Total images used for FaceQnet scoring pipeline & 297,690 \\ 
+    Baseline images allocated for Siamese network training (80\%) & 7,938 \\ 
+    Baseline images allocated for Siamese network validation (20\%) & 1,985 \\ 
+    Baseline images evaluated during Siamese network testing & 9,923 \\ \bottomrule
+    \end{tabular}
+    \caption{Master data accounting and partition breakdown across all experimental phases.}
+    \label{tab:dataset_breakdown}
+\end{table}
+
+\subsection{Preprocessing}
+All images were read using the OpenCV library and converted from the default BGR format to standard three channel RGB \parencite{opencv_color_conversions}. For FaceQnet quality scoring, MTCNN facial boundary detection and cropping were applied, with each cropped bounding box resized to a resolution of $224 \times 224$ pixels to enforce consistent tensor geometries without aspect ratio distortion \parencite{hernandez2019faceqnet}.
+
+For the Siamese verification network, a sequence of \texttt{torchvision} transformations were applied to align the image arrays with the expected input distribution of the pre-trained EfficientNet-B0 backbone \parencite{tan2019efficientnet}. These transformations mapped the pixel arrays from $[0, 255]$ into PyTorch tensors and normalised the data using the ImageNet standard mean of $[0.485, 0.456, 0.406]$ and a standard deviation of $[0.229, 0.224, 0.225]$ \parencite{torchvision_efficientnet}. 
+
+\subsection{Siamese Triplet Generation}
+A custom PyTorch class was engineered to generate image triplets during the training, validation and testing phases. The triplet structure consisted of an anchor image, a positive image, and a negative image \parencite{ali_siamese_network}. The anchor was a clean baseline image, the positive sample was a degraded variant of the same person, and the negative image was a randomly selected degraded variant of a different person (see Figure~\ref{fig:triplet_sample}). This triplet generation enabled the Siamese verification network to calculate embedding distances between positive images and negative images with varying synthetic degradations. This structure ensured that the Siamese network was evaluated on its ability to distinguish positive matches from negative matches under conditions representative of Irish policing conditions.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.35\textheight,keepaspectratio]{figures/triplet_sample.png}
+    \caption{Example of image triplet generation with synthetic environmental degradation (light rain)}
+    \label{fig:triplet_sample}
+\end{figure}
+
+\subsection{Train, Validation, and Test Split}
+A separation of degradation severities was used between the training and testing phases. The model was intentionally trained only on images with light severity degradations. The rationale was to verify if the network could learn features from degraded images that closely resembled the clean baseline. Testing was restricted entirely to unseen images subjected to medium and heavy severity degradations. This design was to assess the model's ability to generalise to unfamiliar degradation levels. 
+
+As outlined in the master data breakdown (see Table~\ref{tab:dataset_breakdown}), the filtered baseline dataset was partitioned into training and validation subsets using a standard 80/20 ratio (train = 7,938, validate = 1,985) \parencite{joseph2022optimal}.
+
+To prevent the model from learning order bias, the training \texttt{DataLoader} was configured with dynamic shuffling (\texttt{shuffle=True}) and the validation \texttt{DataLoader} processed the inputs sequentially to maintain consistent evaluation metrics \parencite{pytorch_shuffle}.
+For testing, the \texttt{DataLoader} filtered out all light severity degradation images used in training and validation, ingesting only medium and heavy severity samples.
+
+This partition structure directly operationalises the mandate of the AI Advisory Council, subjecting the biometric pipeline to the severe, unpredictable visual noise typical in uncontrolled policing environments \parencite{AI_council}.
+
+\subsection{Siamese Network Training and Hyperparameter Tuning}
+The primary feature extraction backbone was instantiated using the EfficientNet-B0 architecture, imported by the \texttt{timm} library and initialised with pre-trained ImageNet weights \parencite{torchvision_efficientnet_main}. The final classification head was stripped and replaced with a linear layer designed to output a 512-dimensional embedding vector \parencite{ali_siamese_network}. L2 normalisation was applied to the model outputs, projecting the embeddings onto a unit hypersphere. This projection ensured that Euclidean distance calculations mapped consistently to cosine similarity \parencite{baeldung_distance_metrics}. A contrastive loss function was deployed to measure the Euclidean distance between embedding pairs \parencite{ali_siamese_network}. The function minimised the distance between matching anchor and positive pairs and maximised the distance between non-matching anchor and negative pairs. A margin parameter was incorporated to act as a decision plane; if the distance between embeddings of two different people exceeded the margin then loss dropped to zero for that pair \parencite{gfg_svm}. The Adam optimiser was used for optimisation as it automatically adapts the learning rate for individual parameters during the training phase \parencite{gfg_adam_optimizer}. 
+
+The model's generalisation was evaluated at the conclusion of each training epoch across the validation loop, employing a model checkpointing strategy \parencite{brownlee_keras_checkpoint}. Whenever a new minimum validation loss was achieved, the model weights and optimiser state dictionaries were serialised directly to mounted Google Drive persistent storage. This automated protocol mitigated progress loss arising from idle timeouts, memory allocation faults, or runtime disconnections from the cloud hosted environment. 
+
+To determine the optimal configuration for metric embedding separation, four hyperparameter tuning runs were executed (see Table~\ref{tab:hyperparameter_tuning}).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ccccc}
+\toprule
+\textbf{Run} & \textbf{Batch Size} & \textbf{Learning Rate ($\eta$)} & \textbf{Margin ($m$)} & \textbf{Epochs} \\ \midrule
+1 & 32  & $1.0 \times 10^{-3}$ & 1.0 & 15 \\
+2 & 64  & $1.0 \times 10^{-4}$ & 1.0 & 15 \\
+3 & 128 & $1.0 \times 10^{-4}$ & 1.0 & 15 \\
+4 & 128 & $1.0 \times 10^{-4}$ & 1.5 & 20 \\ \bottomrule
+\end{tabular}
+\caption{Hyperparameter configurations evaluated across the four Siamese network tuning runs.}
+\label{tab:hyperparameter_tuning}
+\end{table}
+
+\textbf{Training Run 1:} During run 1 ($\eta = 1.0 \times 10^{-3}$, batch size = 32), the validation loss oscillated  between 0.13 and 0.20, whereas the training loss exhibited a continuous decline (see Figure~\ref{fig:run_1}). This pronounced divergence indicated that the network was overfitting, memorising the training distribution rather than extracting generalisable biometric features. The fluctuations in validation loss suggested that the high initial learning rate caused the Adam optimiser to overshoot the local minimum \parencite{programming_ocean_instability}. The training trajectory remained unstable, demonstrating an inability to generalise to unseen environmental degradations. The epoch sequence ended with a minimum validation loss of 0.1337 recorded at epoch 13.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{figures/run1_loss_plot.png}
+    \caption{Training and validation Contrastive Loss trajectories for Training Run 1.}
+    \label{fig:run_1}
+\end{figure}
+
+
+\textbf{Training Run 2:} During run 2 ($\eta = 1.0 \times 10^{-4}$, batch size = 64), the validation trajectory smoothed significantly, converging to a minimum loss of 0.1051 at epoch 15 (see Figure~\ref{fig:run_2}). This stabilisation demonstrated that the targeted parameter adjustments, specifically the reduction in learning rate coupled with an expanded batch size, mitigated the gradient overshooting and overfitting observed in run 1. The validation loss closely tracked the training loss throughout the epoch sequence, indicating that the network was reliably extracting generalisable biometric features rather than memorising the training distribution. The tight coupling between the curves indicates the model's generalisation capacity on unseen validation imagery.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{figures/run2_loss_plot.png}
+    \caption{Training and validation Contrastive Loss trajectories for Training Run 2.}
+    \label{fig:run_2}
+\end{figure}
+
+\textbf{Training Run 3:} During run 3 ($\eta = 1.0 \times 10^{-4}$, batch size = 128), the validation loss exhibited transient spikes at epochs 3, 8, and 11, but stabilised without any late stage divergence (see Figure~\ref{fig:run_3}). These fluctuations likely reflect the network encountering challenging batches of degraded images and successfully self correcting its embedding projections in subsequent parameter updates. Expanding the batch size to 128 exposed the model to a higher volume of negative impostor pairs per epoch. This broader batch context prevented overfitting and forced the architecture to extract robust features rather than relying on shallow visual artefacts. The epoch sequence concluded with a minimum validation loss of 0.1119 achieved at epoch 15.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{figures/run3_loss_plot.png}
+    \caption{Training and validation Contrastive Loss trajectories for Training Run 3.}
+    \label{fig:run_3}
+\end{figure}
+
+\textbf{Training Run 4:} During Run 4 ($\eta = 1.0 \times 10^{-4}$, batch size = 128, $m = 1.5$ over 20 epochs), the validation loss exhibited transient fluctuations at epochs 7 and 10 before stabilising to a final minimum of 0.221 (see Figure~\ref{fig:run_4}). Expanding the margin to 1.5 theoretically provides broader geometric tolerance within the embedding manifold, accommodating the variance introduced by synthetic image degradation. This configuration expands upon the standard metric frameworks, where the margin coefficient dictates the boundary constraints of the learned feature space \parencite{schroff2015facenet}. The stability observed in the final epochs is consistent with the architecture extracting more features to satisfy this widened decision boundary.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.4\textheight,keepaspectratio]{figures/run4_loss_plot.png}
+    \caption{Training and validation Contrastive Loss trajectories for Run 4.}
+    \label{fig:run_4}
+\end{figure}
+
+While Run 1, Run 2, and Run 3 achieved validation losses of 0.1337, 0.1051, and 0.1119 respectively under an $m=1.0$ margin, Run 4 concluded with a validation loss of 0.221 at Epoch 19 under an expanded $m=1.5$ margin. As the contrastive loss function applies the margin penalty non-linearly and exclusively to impostor pairs, directly normalising these losses for a one to one comparative ranking is mathematically invalid. However, the higher penalty threshold imposed by the 1.5 margin encourages the architecture to disregard superficial visual degradations. This widened decision boundary is consistent with the model extracting deeper features necessary to push negative pairs further apart in the embedding space. 
+
+Run 4 was therefore selected as the primary candidate for testing phase due to its theoretical capacity to process degradations, a requirement for complying with the mandates of the EU AI Act \parencite{eu_ai_act_2024}. The expanded margin's enforcement of deeper feature extraction is hypothesised to minimise the risk of false positive matches in uncontrolled Irish policing environments, addressing the specific operational vulnerabilities highlighted by the AI Advisory Council \parencite{AI_council}. To validate these theoretical advantages beyond validation loss metrics, the final architecture's operational efficacy must now be definitively quantified through Area Under the Curve (AUC) and Equal Error Rate (EER) evaluations on the unseen degraded datasets.
+
+\section{Face Detection Evaluation (MTCNN)}
+The design of the image scoring pipeline meant that the FaceQnet assessment could only proceed if the MTCNN successfully detected a face within the input image. The data confirmed that detection success rates varied sharply depending on whether the image was degraded with physical occlusion or pixel-level distortion. The full breakdown of detection statistics can be found in Appendix~\ref{app:mtcnn_statistics}. As shown in Figure~\ref{fig:mtcnn_success_rates}, the scoring pipeline detection phase demonstrated severe vulnerabilities to conditions representative of Irish policing environment.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/barplot_full_detection_success_rate.png}
+    \caption{MTCNN bounding box detection success rates across the ten degradation types and three severity levels.}
+    \label{fig:mtcnn_success_rates}
+\end{figure}
+
+Physical obstructions, such as illegal face coverings and CV dazzle, created a primary failure point in the system. Degradations that obscured key facial landmarks, particularity around the eyes and nose, disrupted the MTCNN's ability localise spatial bounding. The evaluation of illegal face masks showed an unexpected detection pattern, the light severity masks had 1.4\% success rate, and the heavy masks had a 1.5\% success rate. However, the medium severity masks achieved a 78.6\% detection rate. This variance suggests that the MTCNN relied more on the eyes and upper nose geometry, which remained partially exposed in the medium degradation, rather than around the mouth for anchoring coordinates. 
+In the context of Irish public order policing, exemplified by events such as the 2023 Dublin riots, suspects are likely to wear face coverings. Any FRT deployed by AGS would likely suffer  failure rates at the initial detection phase under similar operational conditions. If this preliminary detection framework fails entirely or generates poorly anchored spatial crops, it increases the risk of unpredictable biometric performance and false match rates in uncontrolled environments, directly corroborating the operational warnings issued by the AI Advisory Council \parencite{AI_council}.
+
+Environmental factors, specifically simulated rain and motion blur, similarly degraded the spatial features required for landmark extraction. Directional streaking, spatial smearing, and pixel level distortion severely diminished the contrast gradients necessary for the MTCNN to resolve facial geometry. The evaluation indicated that heavy motion blur suppressed the detection rate to 1.7\%, while heavy rain yielded a 5.5\% success rate. Furthermore, simulated poor lighting conditions constrained the detection rate to 71.0\%, suggesting that night time or suboptimal lighting environments could induce an approximate 30\% failure rate in region proposal. 
+Given that unconstrained Irish policing deployments will inevitably encounter dynamic subjects operating under adverse weather and low light conditions, these vulnerabilities are highly likely to induce unstable spatial anchoring within an operational FRT pipeline. The retrospective ingestion of CCTV or BWC footage exhibiting severe environmental visual noise is projected to yield detection failures. Under the statutory framework of the Garda Síochána (Recording Devices) Act, AGS is legally mandated to immediately destroy any processed biometric data that fails to yield a definitive recognition match \parencite{oireachtas2026garda_act}. Therefore, subjecting heavily degraded environmental footage to automated biometric screening is likely to generate an unsustainable volume of legally mandated data deletion workflows rather than actionable investigative intelligence.
+
+The evaluation of simulated hardware degradations revealed a varied effect on MTCNN region proposal efficacy. Simulated CCTV pixelation maintained near perfect detection rates at light (100\%) and medium (99.8\%) severities, heavy pixelation reduced the success rate to 58.8\%, indicating a failure to extract facial geometry in over 41\% of severely degraded images. A similar reduction was observed under heavy ISO noise, where the detection rate plummeted to 34.1\%. This indicates that the granular noise typically introduced by digital gain amplification in low light environments disrupts the local contrast gradients relied upon for initial spatial anchoring. If AGS intends to retroactively process footage from legacy, low resolution Irish CCTV infrastructure, strict minimum spatial resolution thresholds must be established to ensure reliable bounding box extraction prior to biometric ingestion.
+
+Hardware processing degradations such as wide-angle lens aspect ratio distortion and JPEG compression macroblocking did not significantly compromise detection. These specific optical and standard file compression artefacts do not appear to alter facial geometry sufficiently to disrupt MTCNN coordinate regression. This resilience suggests that the localised optical and storage distortions inherent to the proposed deployment of AGS BWC are unlikely to degrade captured footage to a degree that induces failure at the primary detection phase.
+
+\section{Image Quality Assessment (FaceQnet)}
+The FaceQnet quality assessment pipeline evaluated how conditions representative of the Irish policing environment impacted image quality. The clean baseline images established a mean quality score of 0.44 across the evaluation dataset. Subsequent evaluation of the degraded images quantified the impact each degradation type exerted on image quality relative to the clean baseline. For instance, the application of heavy CCTV pixelation reduced the mean quality score from 0.44 to 0.29. A comprehensive statistical breakdown of FaceQnet scores across all degradation categories and severities is detailed in Appendix~\ref{app:faceqnet_stats}.
+
+To ensure a robust evaluation of boundary failures, any sample that failed the initial MTCNN bounding box extraction was designated as a complete loss of biometric usability and assigned a FaceQnet quality score of 0.0. The rationale for this zero score is that an inability to localise spatial facial geometry (detect a face) inherently renders the image unviable for subsequent metric embedding, representing the absolute lowest bound of biometric quality. This penalty directly aligns with the operational constraints established by the AGS code of practice, which mandates that any captured data failing to yield a definitive biometric categorisation must be immediately destroyed to ensure strict data minimisation compliance \parencite{oireachtas2026garda_act}.
+
+Consequently, the quality drop in FaceQnet scores closely mirrored the spatial bounding box failure rates observed during the initial detection phase. Undetected faces were algorithmically penalised with a zero value quality score, degradations that disproportionately triggered  failures, heavy illegal face masks) and heavy motion blur, resulted in a near total decay of the 0.44 baseline mean. This reduction, illustrated in Figure~\ref{fig:faceqnet_quality_loss}, is consistent with biometric pipeline failure. It suggests that these specific adversarial and environmental conditions completely compromise the viability of the images for face detection and feature extraction.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/barplot_full_total_impact.png}
+    \caption{Mean FaceQnet quality score drop relative to the clean baseline (0.44) across all degradation types and severities.}
+    \label{fig:faceqnet_quality_loss}
+\end{figure}
+
+Hardware degradations, namely standard JPEG file compression and wide-angle lens aspect ratio distortion exhibited minimal deviation from the baseline mean quality score across all three severity levels. As evidenced by the condensed interquartile ranges (IQRs) in Figure~\ref{fig:faceqnet_score_distribution}, these optical and storage degradations did not sufficiently disturb the underlying facial geometry. Images subjected to these degradations are hypothesised to retain high biometric utility, suggesting they remain viable for downstream embedding within an operational FRT pipeline.
+
+The introduction of ISO noise, CV Dazzle, severe CCTV pixelation, and low light constraints introduced pronounced statistical volatility into the quality distributions. At heavy severities, the variance in FaceQnet scores diverged from the established baseline (see Figure~\ref{fig:faceqnet_score_distribution}). This reduction in measured image quality indicates that extracting deep biometric features from such footage is likely to yield unstable metric representations, increasing the risk of unpredictable verification performance. 
+
+The most severe vulnerabilities were observed under heavy motion blur, illegal face masks, and rain. Under these conditions, the quality score distributions flattened towards zero, reflecting the cascading zero value penalties incurred during the initial face dectection phase. This reduction suggests that unconstrained real world footage exhibiting these degradations are likely to compromise the feature extraction capabilities of a FRT pipeline. Attempting to process images with these severities renders biometric recognition improbable, thereby triggering legally mandated data deletion protocols under the governing Garda Síochána (Recording Devices) Act \parencite{oireachtas2026garda_act}. Therefore, the systemic ingestion of such heavily degraded footage is projected to generate substantial computational and administrative overhead without producing actionable investigative intelligence for AGS.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/boxplot_full_scores_clean.png}
+    \caption{Distribution of FaceQnet quality scores across all degradation types and severities.}
+    \label{fig:faceqnet_score_distribution}
+\end{figure}
+
+
+\section{Survivorship Bias in Image Quality Assessment}
+As established in Figure~\ref{fig:mtcnn_success_rates}, a substantial proportion of the degraded images failed initial bounding box extraction and was subsequently assigned a zero value FaceQnet penalty (0.0). To facilitate a targeted evaluation of the FaceQnet scoring algorithm itself, an auxiliary analysis was conducted where the MTCNN detection failures were filtered out of the dataset. The rationale is an operational FRT pipeline inherently depends on successful spatial localisation (face detection). Therefore, evaluating quality exclusively on viable, detected facial crops provides insight into the secondary stage of the biometric pipeline. A breakdown quantifying the impact of this valid detection filtration on the evaluation sample size is provided in Appendix~\ref{app:sample_size_drop}.
+
+Restricting the statistical analysis strictly to images that successfully survived the MTCNN detection phase introduced pronounced survivorship bias, artificially inflating the resulting mean quality scores \parencite{carpenter1999survivorship}. For example, when evaluating the entire dataset inclusive of detection failures, heavy CCTV pixelation induced a severe quality drop of 0.150. When evaluating only the successfully detected crops, this metric inverted to a negative loss value of -0.034. As illustrated in Figure~\ref{fig:faceqnet_loss_detected_only}, this reversal creates a statistical paradox suggesting that severely pixelated images possess a higher image quality than clean baseline samples. A comparable inversion was also observed within light poor lighting degradation. This phenomenon occurs because the MTCNN detector disproportionately filters out the most challenging, low quality samples within a degradation type, leaving only an exceptionally clear subset to be scored by FaceQnet. 
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/barplot_full_detected_only_impact.png}
+    \caption{Mean FaceQnet quality score loss calculated exclusively on crops that successfully passed MTCNN detection.}
+    \label{fig:faceqnet_loss_detected_only}
+\end{figure}
+
+This statistical anomaly is directly attributable to the severe detection failure rate triggered by heavy CCTV pixelation, which discarded the most corrupted samples during the dataset filtration phase. The surviving images that successfully passed MTCNN detection represented high quality outliers that likely retained sufficient spatial resolution for FaceQnet scoring. Evaluating an operational FRT system based solely on these filtered performance metrics introduces profound survivorship bias \parencite{carpenter1999survivorship}. Any data filtration utilised to mitigate or obscure such systemic vulnerabilities would necessitate strict auditing and transparency declarations to satisfy the compliance mandates of the EU AI Act \parencite{eu_ai_act_2024}.
+
+The operational impact of this survivorship bias is further evidenced in Figure~\ref{fig:faceqnet_distribution_filtered}, where the quality score distribution for heavy CCTV degradation is situated entirely above the 0.44 clean baseline, appearing to outperform both the light and medium severity levels. The MTCNN failed to extract a spatial anchor in over 41\% of the heavy CCTV images, the assessment pipeline evaluated only the most viable, high quality outliers. The score distributions for heavy motion blur and illegal face masks artificially compressed as the sample size collapsed. With detection success for these heavy severities reducing to 1.5\%, only a fraction of optimally aligned images survived the filtering step. This skewed the variance, rendering the resulting quality metrics statistically unrepresentative of the true operational environment.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/boxplot_full_scores_detected_only_clean.png}
+    \caption{Distribution of FaceQnet quality scores calculated exclusively on viable crops that successfully survived MTCNN bounding box extraction (face detection).}
+    \label{fig:faceqnet_distribution_filtered}
+\end{figure}
+
+The observed statistical inversion highlights operational and legal implications for law enforcement deployments. Should AGS procure a proprietary, "black-box" FRT system that silently discard unreadable images without formally logging them as processing failures, the inherent survivorship bias could artificially inflate the perceived performance of the system. To maintain operational safety standards, it is important that public procurement mandate technology vendors to transparently report both detection failure rates alongside matching accuracy. Implementing detection failure auditing is essential to maintain statutory compliance with the governing AGS Codes of Practice, facilitating the legally mandated destruction of footage that fails biometric recognition and categorisation \parencite{oireachtas2026garda_act}.
+ 
+\section{Siamese Network Evaluation}
+To satisfy both academic evaluation standards and the statutory operational requirements of AGS, the Siamese network's performance was analysed across two dimensions: underlying predictive power and simulated operational viability.
+
+\begin{itemize}
+    \item \textbf{Predictive Performance:} Quantified using Euclidean distance separation, Area Under the Receiver Operating Characteristic Curve (AUC), and Equal Error Rate (EER). These threshold metrics evaluate the network's mathematical capacity to discriminate between identities across all simulated degradation types.
+    \item \textbf{Operational Viability:} Assessed by anchoring the network to the optimal EER distance threshold to execute binary verification classifications, mirroring the deterministic constraints of a real world FRT deployment. This dimension is evaluated using Accuracy, Precision, Recall, and False Positive Rate (FPR), providing insight into the operational risks of false matches.
+\end{itemize}
+
+
+\subsection{Model Predictive Performance}
+An operationally robust Siamese network aims to pull positive pair embeddings toward a Euclidean distance of 0.0, while actively push negative pairs toward the $m=1.5$ margin boundary. By leveraging the ground truth labels within the evaluation dataset, the mean  separation between positive and negative distributions was quantified across each degradation type. 
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llccc}
+\toprule
+\textbf{Performance} & \textbf{Degradation} & \textbf{Negative} & \textbf{Positive} & \textbf{Separation} \\ \midrule
+\textbf{Best} & Wide Angle (Medium) & 1.3960 & 0.2258 & \textbf{1.1702} \\
+\textbf{High} & Legal Face Covering (Medium) & 1.3656 & 0.2842 & \textbf{1.0814} \\
+\textbf{Mid} & Motion Blur (Medium) & 1.3904 & 0.6792 & \textbf{0.7112} \\
+\textbf{Failure} & ISO Noise (Heavy) & 1.3864 & 1.2887 & \textbf{0.0977} \\ \bottomrule
+\end{tabular}
+\caption{Representative examples of mean Euclidean distance separation between positive and negative embedding pairs across selected degradation covariates. A full breakdown is provided in Appendix~\ref{app:siamese_separation_stats}.}
+\label{tab:siamese_snippet}
+\end{table}
+
+Heavy wide-angle lens degradation (1.0677) and medium file compression (1.1306) retained high spatial separation, aligning with earlier FaceQnet findings that these specific hardware degradations do not significantly disrupt underlying facial geometry. Medium legal face coverings (1.0814) alongside both medium and heavy CV Dazzle (1.1075 and 1.0187) failed to compromise the network's feature extraction capabilities. In total, the model maintained a robust spatial separation for nine degradation configurations (see Appendix~\ref{app:siamese_separation_stats}). This suggests that the architecture successfully extracted sufficiently features to converge positive pairs and repel negative pairs, despite the introduction of synthetic visual noise.
+
+Spatial separation degraded under the influence of heavy legal face coverings (0.9880), medium CCTV pixelation (0.9386), and medium ISO noise (0.8109). This areduction is attributable to the physical occlusion of facial landmarks and the deterioration of spatial details. Medium motion blur exhibited the most severe reduction within this subset, narrowing the margin to 0.7112. The network retained a functional but diminished separation across these categories (see Figure~\ref{fig:separation_margins}), the condensed margins are projected to introduce unpredictable verification performance. Relying on unstable embedding spaces within an operational environment risks non-compliance with accuracy requirements mandated by the EU AI Act \parencite{eu_ai_act_2024}.
+
+Embedding collapse occurred under medium illegal face masks (0.5736), heavy poor lighting (0.4965), and heavy motion blur (0.4588). Further collapse was observed with heavy CCTV pixelation (0.3709), heavy rain (0.3559), and heavy illegal face masks (0.3293). The most critical failure was induced by heavy ISO noise, which reduced to an unviable separation margin of 0.0977. At these compressed distances, positive and negative embedding distributions became mathematically indistinguishable. Deploying an FRT system reliant on such overlapping distributions would constitute an unacceptable risk of false positive matches, therefore, likely to breach the fundamental rights and data reliability protections outlined within the EU AI Act \parencite{eu_ai_act_2024}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/separation_margins_subplot.png}
+    \caption{Comparison of Siamese Network mean Euclidean embedding separation distances for degradation severities.}
+    \label{fig:separation_margins}
+\end{figure}
+
+The AUC metric quantifies the two-dimensional area beneath the ROC trajectory, where an integral of 1.0 denotes perfect biometric class separation and 0.5 equates to random chance \parencite{streiner2007whats}. As illustrated in Figure~\ref{fig:roc_curves}, degradations that exerted minimal impact on the model's predictive power maintained reliable spatial separation, yielding AUC scores consistently above 0.99.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/roc_side_by_side.png}
+    \caption{ROC curves detailing Siamese Network predictive performance.}
+    \label{fig:roc_curves}
+\end{figure}
+
+The architecture achieved robust AUC distributions for heavy wide-angle lens (0.9967), medium file compression (0.9961), and medium CV Dazzle (0.9942), corroborating the prior Euclidean distance separation findings. The system also demonstrated notable resilience to mediam legal face coverings (AUC 0.9929), suggesting an underlying capacity to regress stable embeddings despite partial facial occlusion.
+
+Several degradations exerted a moderate reduction on embeddings, suppressing AUC values into the 0.88 to 0.95 operational range. Heavy poor light conditions reduced the AUC to 0.9309, indicating that the network encountered difficulty extracting spatial features in the absence of optimal contrast. Heavy motion blur yielded an AUC of 0.9392, demonstrating that temporal motion artefacts degrade biometric utility.
+
+Severe environmental and hardware degradations precipitated total algorithmic failure. Heavy rain yielded an AUC of 0.8148, highlighting how unpredictable spatial streaks obscure critical facial landmarks. AUC scores declining below the 0.85 signify collapse of the architecture's feature extraction capabilities. Heavy CCTV pixelation reduced the AUC to 0.8061, suggesting that severe spatial downsampling disrupts the underlying facial geometries. Heavy ISO noise (AUC 0.6168) induced the most critical algorithmic failure, where granular noise rendered the biometric pipeline indistinguishable from random classification. The full quantitative breakdown of AUC metrics across all evaluations is documented in Appendix~\ref{app:auc_eer_stats}.
+
+
+The EER isolates the precise operational threshold on the ROC curve where the False Acceptance Rate (FAR) and False Rejection Rate (FRR) intersect and become mathematically identical \parencite{sciencedirect_eer}. The architecture achieved a highly robust EER of below 5\% across 11 degradation configurations, with medium wide-angle lens (2.5\%) and medium file compression (2.7\%) producing the lowest error rates.
+
+However, operational risks emerged for degradations that forced the EER into the 10\% to 16\% operational band. Degradations such as medium ISO noise, medium motion blur, and medium illegal face masks reduced the reliability of the model's predictions, substantially increasing the risk of false positive misidentifications within an operational FRT system. 
+
+Complete algorithmic collapse manifested when degradations pushed the EER above the 20\% threshold. Heavy CCTV pixelation yielded a 26.2\% EER. Operating an FRT system under these conditions would render it unsafe for law enforcement deployment, as more than 1 in 4 innocent subjects could potentially be flagged as a false positive match. Deploying a biometric system exhibiting this amount of systemic error would conflict with the technical accuracy safeguards and anti-discrimination mandates established by the EU AI Act \parencite{eu_ai_act_2024}. A comprehensive breakdown of all EER metrics is provided in Appendix~\ref{app:auc_eer_stats}.
+
+\subsection{Model Operational Viability}
+Operational viability assessed the system's suitability for unconstrained policing deployments by forcing the Siamese network to execute definitive binary classifications using the optimal EER distance thresholds. As previously established, the EER isolates the specific threshold on the ROC curve where the FAR and FRR mathematically intersect. Within this framework, a lower Euclidean distance threshold signifies a confident architecture capable of tightly clustering positive embedding pairs near 0.0. An optimal threshold drifting closer to the $m=1.5$ margin indicates embedding collapse, requiring a large distance tolerance to achieve balance between false acceptances and rejections.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llcc}
+\toprule
+\textbf{Performance} & \textbf{Degradation} & \textbf{EER} & \textbf{Optimal Threshold} \\ \midrule
+\textbf{Best} & Wide Angle (Medium) & 0.0245 & \textbf{0.5233} \\
+\textbf{High} & Legal Face Covering (Medium) & 0.0333 & \textbf{0.6954} \\
+\textbf{Mid} & Illegal Face Mask (Medium) & 0.1693 & \textbf{1.0977} \\
+\textbf{Failure} & ISO Noise (Heavy) & 0.4185 & \textbf{1.3775} \\ \bottomrule
+\end{tabular}
+\caption{Representative examples of EER and their corresponding optimal Euclidean classification thresholds across varying degradation types. A comprehensive breakdown is provided in Appendix~\ref{app:auc_eer_stats}.}
+\label{tab:eer_threshold_snippet}
+\end{table}
+
+Reliable operational thresholds (EER $<$ 5\%) were maintained for medium wide-angle and legal face coverings. The architecture successfully processed subjects wearing scarves alongside images captured with simulated BWCs, suggesting the algorithm effectively compensates for partial spatial occlusion and optical distortion. Applying the optimal EER decision boundary to medium illegal face masks (17\% EER) indicates that nearly one in five predictions would be incorrect. Total threshold collapse showed under heavy ISO noise (42\% EER). Should AGS rely on this architecture to process footage with this degradation, the system would likely fail to meet the sufficient reliability standards mandated by the Garda Síochána (Recording Devices) (Amendment) Bill 2025 and EU AI Act \parencite{oireachtas2026garda_act, eu_ai_act_2024}.
+
+\textbf{Accuracy:} Accuracy quantifies the overall correctness of the system by calculating the proportion of true positives and true negatives against all predictions \parencite{google2026metrics}. As visualised in Figure~\ref{fig:operational_heatmap}, accuracy remained robust across most medium severity degradations, achieving scores such as 90.0\% for medium CCTV pixelation. However, as degradation severity increased, heavy CCTV accuracy dropped to 72.7\%, indicating that the system misclassified over a quarter of all presented image pairs. Under heavy ISO noise, accuracy dropped to 58.1\%, representing an operational baseline only marginally above random chance.
+
+\textbf{Precision:} Precision defines the probability that an automated positive match is genuinely correct \parencite{google2026metrics}. A reduction in precision directly correlates to the system misidentifying innocent people (producing false positives). The evaluation confirmed that precision deteriorated heavy motion blur suppressed precision to 79.2\%, signifying that approximately one in five automated matches flagged by the system would result in the false implication of an innocent person. An identical deterioration occurred under heavy rain. Subjecting the public to this volume of false positive flags would conflict with the fundamental rights protections and accuracy safeguards mandated for high risk biometric systems under the EU AI Act \parencite{eu_ai_act_2024}. 
+
+\textbf{Recall:} Recall measures the exact proportion of positive matches the system successfully identified \parencite{google2026metrics}. A low recall score denotes a high false negative Rate, allowing actual suspects to successfully evade automated identification. As illustrated in Figure~\ref{fig:operational_heatmap}, recall exhibited the highest instability of any operational metric across the evaluation dataset. Under medium degradations, the recall remained stable, with some types achieving a 100\% score, demonstrating the system's capacity to minimise false negatives under moderate visual noise. Heavy severities significantly reduced recall across six degradation types. Heavy CCTV pixelation reduced recall to 64.0\%, while heavy ISO noise showed a critical collapse to 42.0\%. Under these specific conditions, the architecture failed to identify the correct subject in 36\% and 58\% of positive encounters, respectively. A comprehensive breakdown of these operational metrics is provided in Appendix~\ref{app:operational_metrics_stats}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/operational_heatmap.png}
+    \caption{Heatmap of operational metrics (Accuracy, Precision, Recall) for the Siamese Network across evaluated degradation types.}
+    \label{fig:operational_heatmap}
+\end{figure}
+
+The False Positive Rate (FPR) defined the mathematical proportion of actual non-matches incorrectly classified as positive matches by the model \parencite{google2026metrics}. The FPR represented the most critical metric in relation to fundamental rights protections and public trust in the use of FRT by AGS.The AI Advisory Council stated that biometric error rates can generate severe social harm in uncontrolled policing environments \parencite{AI_council}. 
+
+As illustrated in Figure~\ref{fig:fpr_heatmap}, the architecture exhibited vulnerabilities under specific degradations where elevated biometric error rates could precipitate social harm and infringe on civil liberties. Heavy ISO noise produced a average FPR of 32.0\%. CCTV pixelation across both severities produced an FPR of 18.0\%, which is projected to result in approximately one in five innocent individuals being misclassified as a suspect when processing retrospective footage from legacy systems. Physical occlusion with face masks generated an FPR of 25.1\%. This vulnerability presents a operational hazard during public order deployments, where people routinely conceal facial features.
+
+Environmental and motion degradations similarly disrupted the precise spatial margins required to reliably isolate identity clusters. Simulated rain produced FPRs between 19.0\% and 21.0\%, while motion blur produced rates of 19.0\% to 20.0\%. Should AGS process BWC footage captured under adverse weather or dynamic movement conditions, approximately one in five automated matches generated by the system would likely result in a false positive. 
+
+The evaluation also identified degradations where the Siamese network retained its structural integrity, successfully restricting the FPR to below 6.0\% (see Figure~\ref{fig:fpr_heatmap}). Standard file compression and wide-angle lens did not induce statistically significant false match rates. The model additionally demonstrated resilience against CV Dazzle, maintaining consistently low FPRs. Under these specific conditions, the network sustained a robust decision boundary, effectively pushing negative embeddings and preserving the reliability of the biometric pipeline.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.45\textheight,keepaspectratio]{figures/FPR_heatmap.png}
+    \caption{Heatmap detailing the FPR of the Siamese network across all evaluated degradation categories and severities.}
+    \label{fig:fpr_heatmap}
+\end{figure}
+
+\section{Image Quality and Operational Mapping}
+To establish the relationship between input image quality and downstream biometric verification errors, this framework focused on negative image pairs. The targeted evaluation of negative pairs is critical to identifying the precise conditions under which visual degradations induce a false positive match, a primary operational hazard highlighted by the AI Advisory Council \parencite{AI_council}. Within this framework, a false positive event is recorded whenever the Euclidean distance between a negative pair artificially converges, falling strictly below the optimal EER distance threshold established for that specific degradation type (detailed in Appendix~\ref{app:operational_metrics}).
+
+AGS previously cited a study from NIST, which reported identification accuracies exceeding 99\% for the \textit{cloudwalk\_mt\_007} algorithm \parencite{oireachtas2024garda}. While proprietary architectures such as \textit{cloudwalk\_mt\_007} achieve high aggregate accuracy, their False Match Rates (FMR) exhibit severe demographic variance. The NIST evaluation revealed that white European males aged 20 to 35 recorded an FMR of 0.00012 (0.012\%), whereas West African females experienced a significantly degraded FMR of 0.00710 (0.710\%) \parencite{nist2026frvt}. 
+
+To contextualise the operational risks of these demographic disparities within Irish policing, the AI Advisory Council introduced the Croke Park stadium analogy \parencite{AI_council}. Assuming a capacity crowd of 82,300 individuals, a 0.012\% error rate produces approximately 10 false matches. In contrast, a 0.710\% error rate would result in approximately 584 innocent attendees being wrongly flagged against a AGS biometric watchlist \parencite{AI_council}. Given that false matches directly precipitate wrongful suspicion and social harm, the 0.71\% FMR ceiling observed in the \textit{cloudwalk\_mt\_007} algorithm was adopted within this study as the definitive operational benchmark for system unreliability. As AGS explicitly referenced this specific algorithm's aggregate accuracy to justify FRT deployment, it is methodologically sound to assume that any future system deployed in Ireland would be held to comparable performance metrics \parencite{oireachtas_ai_brief}.
+
+The mapping pipeline aggregated false positive events by dividing continuous FaceQnet quality scores into uniform bins of 0.05 width, spanning the theoretical range of [0.0, 1.0] \parencite{gfg2023binning}. The objective of this partitioning was to isolate the minimum FaceQnet score required to maintain operational reliability and mitigate the risk of misidentifying innocent people. The derived FPR for each respective bin was evaluated against the NIST FMR tolerances established in the preceding section: the strict baseline tolerance of 0.012\% (White European males) and the critical unreliability ceiling of 0.710\% (West African females). 
+
+A representative section of this mapping, illustrating medium CCTV pixelation, is detailed in Table~\ref{tab:faceqnet_cctv_medium}. The extreme upper and lower bins appear to avoid false positives, this is a statistical artefact of negligible sample sizes (e.g., $N \le 7$) at the distribution tails. The core distribution demonstrates that once sufficient sample volume is reached, the FPR systematically breaches both demographic safety thresholds.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+\textbf{FaceQnet} & \textbf{Sample} & \textbf{False} & \textbf{Overall} & \textbf{Exceeds Euro Male} & \textbf{Exceeds W. African Female} \\
+\textbf{Score Bin} & \textbf{Size} & \textbf{Positives} & \textbf{FPR} & \textbf{NIST FMR (0.00012)} & \textbf{NIST FMR (0.00710)} \\ \midrule
+(0.05, 0.10] & 2 & 0 & 0.0000 & No & No \\
+(0.10, 0.15] & 4 & 0 & 0.0000 & No & No \\
+(0.15, 0.20] & 7 & 0 & 0.0000 & No & No \\
+(0.20, 0.25] & 30 & 2 & 0.0667 & \textbf{Yes} & \textbf{Yes} \\
+(0.25, 0.30] & 96 & 9 & 0.0938 & \textbf{Yes} & \textbf{Yes} \\
+(0.30, 0.35] & 134 & 5 & 0.0373 & \textbf{Yes} & \textbf{Yes} \\
+(0.35, 0.40] & 143 & 12 & 0.0839 & \textbf{Yes} & \textbf{Yes} \\
+(0.40, 0.45] & 73 & 5 & 0.0685 & \textbf{Yes} & \textbf{Yes} \\
+(0.45, 0.50] & 23 & 1 & 0.0435 & \textbf{Yes} & \textbf{Yes} \\
+(0.50, 0.55] & 6 & 0 & 0.0000 & No & No \\
+(0.55, 0.60] & 1 & 0 & 0.0000 & No & No \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Mapping of FaceQnet quality score bins against FPR for medium CCTV degradation. The threshold flags indicate whether the bin's FPR breaches the NIST demographic error tolerances.}
+\label{tab:faceqnet_cctv_medium}
+\end{table}
+
+The mapping pipeline demonstrated that environmental, hardware, and physical degradation types can drive system error rates beyond established demographic benchmarks. As detailed in Table~\ref{tab:faceqnet_cctv_medium}, medium CCTV degraded images with a FaceQnet quality score below 0.50 consistently produced FPRs ranging from 4\% to over 9\%. Extending this performance to the AI Advisory Council's Croke Park baseline ($N=82{,}300$), a 9\% FPR would generate up to 7,407 false matches, implying that large numbers of innocent people could be wrongfully misidentified as suspects.
+
+To establish an operational threshold that constrains the FPR to the 0.710\% demographic tolerance benchmark, FaceQnet score intervals were aligned with the observed failure rates. This enabled derivation of a ``Minimum Safe FaceQnet Score'', a rejection threshold below which images are expected to produce unacceptably high false match volumes. Representative thresholds across key degradations are summarised in Table~\ref{tab:minimum_safe_snippet}, with the full set of degradations reported in Appendix~\ref{app:minimum_safe_thresholds}.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llc}
+\toprule
+\textbf{Degradation Profile} & \textbf{Severity} & \textbf{Minimum Safe FaceQnet Score} \\ \midrule
+Compression & Medium & \textbf{0.65} \\
+Illegal Face Mask & Medium & \textbf{0.60} \\
+CCTV & Heavy & \textbf{0.55} \\
+Motion Blur & Heavy & \textbf{0.25} \\ \bottomrule
+\end{tabular}
+\caption{Representative examples of the minimum FaceQnet quality score required to maintain a False Positive Rate strictly below the 0.710\% operational benchmark. Images scoring below these thresholds are statistically projected to induce severe systemic failure.}
+\label{tab:minimum_safe_snippet}
+\end{table}
+
+Analysis of the derived minimum quality thresholds revealed a counter-intuitive statistical inversion across several degradation: medium severities frequently required a higher minimum FaceQnet score to maintain operational safety margins than their heavy counterparts. As illustrated in Figure~\ref{fig:safe_thresholds_bar}, medium file compression required a minimum quality score of 0.65, whereas heavy compression required a lower threshold of only 0.55. A similar paradox emerged under poor lighting conditions, which demanded a 0.65 score at medium severity but needed 0.50 under heavy degradation. 
+
+This statistical inversion is a downstream display of the survivorship bias identified during the initial spatial detection phase (Section 4.3). Heavy degradations aggressively trigger MTCNN bounding box failures, the surviving samples consists almost entirely of high quality outliers. The images that successfully reach the Siamese evaluation pipeline are essentially easier to match, requiring a less stringent minimum FaceQnet threshold. The medium degradation samples contain a higher volume of borderline embeddings, thereby necessitating a stricter quality threshold to successfully filter out impending false positives.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth,height=0.45\textheight,keepaspectratio]{figures/safe_thresholds_full_bar.png}
+    \caption{Variance in the minimum FaceQnet quality score required to maintain an FMR below the 0.710\% demographic tolerance benchmark.}
+    \label{fig:safe_thresholds_bar}
+\end{figure}
+
+The anomaly highlighted a difference between failure modes for the model when processing medium and heavy degraded images. Heavy degradations caused extensive destruction of facial features, such as edge gradients. Under heavy degradations, the EfficientNet-B0 feature extractor failed to extract reliable facial representations so the embeddings were projected into distant regions of the vector space. This caused the Euclidean distances to go past the EER threshold. The network then defaults to predicting a non-match for nearly all inputs which reduces false positive errors. Under heavy degradation, the system effectively fails in a safe state when it cannot accurately extract enough facial features to make a prediction. 
+
+The increase in FPR for medium severity would suggest that the system failed unsafe when processing images with less degradation. Medium degradation likely left enough facial features intact to prevent network collapse, but the synthetic artifacts, such as directional rain streaks, where mistaken as features by the model. The backbone architecture treated the shared degradation artifacts as facial geometry. When images of two different people were processed through identical medium severity degradations, the shared artifact patterns likely pulled the the Euclidean distances together inside the operational EER threshold. This confusion increased the FPR past the 0.710\% limit so a higher quality image is required to filter out vulnerable image pairs.
+
+\section{Discussion}
+Evaluating the facial recognition pipeline across 297,690 synthetically degraded images showed the necessity of separating face detection, image quality assessment, and identity verification into discrete operational stages. Previous biometric quality studies, including \textcite{hernandez2019faceqnet} and \textcite{otlik2026implementation}, evaluated quality estimators on pre-cropped datasets that assumed successful upstream face localisation. Subjecting the MTCNN to degraded images demonstrated that initial spatial face detection acts as the primary point of system failure under conditions representative of Irish policing. Degradations that obscured or smeared high contrast landmarks around the eyes and upper nose bridge prevented the MTCNN from mathematically anchoring its bounding boxes, reducing detection rates. A comparable dependency emerged across illegal face masks, where light and heavy degradation reduced detection rates. Assigning a quality score of 0.0 to these detection failures reflects their operational reality for AGS. Under Section 43C(8) of the Garda Síochána (Recording Devices) (Amendment) Bill 2026, footage that fails recognition and categorisation must be immediately destroyed and would provide no actionable intelligence for AGS \parencite{oireachtas2026garda_act}.
+
+Comparing the full dataset evaluation against the subset of successfully detected faces exposed a statistical vulnerability in how biometric systems are benchmarked. When undetected images were penalised with a quality score of 0.0, heavy CCTV pixelation predictably reduced the mean FaceQnet score from the 0.44 baseline to 0.29, representing an average quality drop of 0.150. However, when the 41.2\% of heavily pixelated images that failed MTCNN detection were filtered out of the analysis, a statistical paradox emerged: the calculated quality loss was -0.034. This anomaly placed the heavy CCTV distribution above the 0.44 baseline, artificially appearing to outperform both light and medium severities. A similar negative loss (-0.014) occurred under light severity for poor lighting conditions. This is a manifestation of survivorship bias \parencite{carpenter1999survivorship}, as the MTCNN gatekeeper discarded the most severely degraded images, leaving only high quality outliers for FaceQnet scoring. Although \textcite{lopezpaya2023face} demonstrated that deep quality estimators shift score distributions across demographic and occlusion categories, the present findings establish that upstream detection filtration distorts the quality distribution itself. Should AGS deploy a commercial ``black-box'' facial recognition system that silently purges unreadable footage without formally logging them as detection failures, this inherent survivorship bias could artificially inflate vendor reliability metrics, breaching the transparency mandates of the EU AI Act \parencite{eu_ai_act_2024}.
+
+In the identity verification stage, the Siamese network demonstrated that hyperparameter tuning and asymmetric training can overcome the architectural limitations reported in prior transfer learning literature. \textcite{alshammari2024comparison} reported suboptimal verification accuracy using an EfficientNet-B0 Siamese architecture trained with standard binary cross entropy. By implementing a contrastive loss function with an expanded margin and training exclusively on low severity visual noise images, the present model was forced to extract more robust facial representations. The network generalised effectively across hardware degradation, confirming that wide-angle lens distortion from BWCs and standard storage compression do not fundamentally compromise embedding separation. Degradations that destroyed pixel level spatial detail showed embedding collapse. These failures confirm that light weight convolutional backbones cannot reliably isolate identities when facial gradients are obscured visual noise such as sensor grain, heavy rain droplets, or severe pixelation.
+
+Mapping the continuous FaceQnet quality scores against established FMR benchmarks uncovered a counter-intuitive relationship between degradation severity and operational safety. Across multiple degradation types, medium severity required a stricter minimum quality threshold to suppress false positives than heavy severity. This divergence demonstrates that the Siamese network exhibits two distinct failure modes governed by algorithmic shortcut learning and hypersphere geometry \parencite{geirhos2020shortcut}. Under heavy degradation, the destruction of edge gradients prevents the backbone from extracting coherent features, scattering both positive and negative embeddings into distant regions of the vector space. The network defaults to classifying pairs as non-matches. This collapses the system's recall, it forces the pipeline to "fail safe" by actively suppressing false positives.
+
+Medium severity degradations left sufficient facial structure intact to avoid network collapse, but introduced consistent synthetic artefacts such as directional rain streaks or digital blocking grids. The convolutional layers likely mistakenly encoded these shared structural artefacts as biometric geometry. When negative pairs were subjected to identical medium severity noise, these shared artefacts artificially pulled the negative Euclidean distances together, causing the network to "fail unsafe." This algorithmic confusion spikes the FPR under medium visual noise, requiring a stricter minimum quality score to filter out these misleading vulnerable image pairs.
+
+These findings highlight why standard academic evaluation metrics remain fundamentally insufficient for governing high-risk biometric deployments. Deep verification studies \textcite{jarraya2025tinysiamese, koller2024contrastive, lakshmi2026siamese} frequently rely on unweighted accuracy or static ROC curves to claim systemic robustness. In the present evaluation, CCTV pixelation achieved an overall accuracy and recall that would be classified as robust in a standard computer vision benchmark. However, CCTV pixelation degradation generated an unacceptable FPR. As illustrated by the AI Advisory Council's Croke Park stadium analogy \textcite{AI_council}, even small increases in demographic FMR \textcite{nist2026frvt} translate to thousands of innocent citizens being wrongfully flagged as criminal suspects at scale. While Article 14(5) of the EU AI Act mandates that biometric matches be independently verified by human operators \textcite{eu_ai_act_2024}, research warns that humans remain highly vulnerable to cognitive automation bias when reviewing algorithmic outputs \parencite{AI_council}. Standard retrospective footage routinely falls below the minimum safe quality thresholds mapped in this study, unfiltered deployment cannot satisfy the "sufficient reliability" mandate of the Garda Síochána Bill 2026 \parencite{oireachtas2026garda_act}. It would also not satisfy the lifecycle accuracy requirements of the EU AI Act \textcite{eu_ai_act_2024}, without the mandatory integration of a rigorous, automated image quality gatekeeper.
+
+\section{Reproducibility and Limitations}
+To ensure experimental reproducibility during the testing phase, the evaluation triplet generation and negative pair selections were anchored using a fixed Python random state (\texttt{random.seed(42)}). This control guarantees that the exact negative pairs and degradation distributions evaluated within this study can be independently regenerated. 
+
+The evaluation framework is limited by its reliance on synthetic degradation. Functions such as nearest-neighbour spatial downsampling mathematically replicate legacy CCTV pixelation, algorithmic approximations of visual noise cannot fully capture Irish policing conditions. Synthetic rain streaks can simulate visual degradation, but it cannot replicate the complexity of active weather or physical water droplets refracting light on a camera lens. Future operational testing would greatly benefit from evaluating these mapped quality thresholds against unconstrained law enforcement datasets, subject to data protection frameworks.
+
+\end{document}

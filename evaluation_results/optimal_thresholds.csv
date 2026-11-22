@@ -1,0 +1,11 @@
+Degradation Type,AUC,EER,Optimal Distance Threshold
+wide_angle,0.9943,0.0333,0.5781
+compression,0.9941,0.0361,0.6552
+cv_dazzle,0.9919,0.0448,0.7037
+legal_face_covering,0.9907,0.0454,0.7286
+poor_lighting,0.9309,0.1473,1.0699
+cctv,0.8953,0.1838,1.1012
+motion_blur,0.8914,0.1898,1.1453
+rain,0.8926,0.1986,1.1303
+illegal_face_mask,0.847,0.2269,1.1656
+iso_noise,0.7733,0.3124,1.2797
