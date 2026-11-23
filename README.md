@@ -1,4 +1,4 @@
-# Evaluation of Facial Recognition Reliability in Irish Policing Using MTCNN, FaceQnet, and Siamese Networks
+# Evaluation of Facial Recognition in Irish Policing Using MTCNN, FaceQnet, and Siamese Networks
 
 - **Author:** Jamie Buckett (L00196573)
 - **Programme:** MSc in Computing in Big Data Analytics and Artificial Intelligence, Atlantic Technological University (ATU)
