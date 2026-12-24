@@ -825,7 +825,99 @@ def apply_legal_face_covering(image, severity_level='light'):
 print("complete")
 \end{lstlisting}
 
-\chapter{Architectural Process Flowcharts}
+
+\chapter{Pipeline and Architecture Diagrams}
+\label{app:architecture_diagrams}
+
+This appendix provides the full system overview and stage-by-stage process flow diagrams referenced throughout Chapter~3.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{figures/system_overview.png}
+    \caption{Overview of the proposed FRT evaluation pipeline, comprising synthetic dataset generation, MTCNN face detection, FaceQnet image quality assessment, Siamese network identity verification, and operational threshold mapping.}
+    \label{fig:system_overview}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth,height=0.82\textheight,keepaspectratio]{\detokenize{figures/image_scoring_pipeline.png}}
+    \caption{Process flow diagram of the integrated image scoring pipeline. The architecture couples Stage~1 MTCNN face detection with Stage~2 FaceQnet assessment, detailing the steps for successful detections and the bypass logic that assigns a quality score of 0.0 for detection failures.}
+    \label{fig:image_scoring_pipeline}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth,height=0.82\textheight,keepaspectratio]{\detokenize{figures/Identity Verification Stage.png}}
+    \caption{Process flow diagram illustrating the Siamese identity verification stage. The architecture dictates the parallel processing of anchor and test tensors through a shared EfficientNet-B0 backbone initialised with ImageNet weights, followed by a 512-dimensional linear projection, L2 normalisation onto a unit hypersphere, and terminal pairwise Euclidean distance calculation.}
+    \label{fig:identity_verification_stage}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{\detokenize{figures/Contrastive Loss.png}}
+    \caption{Process flow diagram illustrating the learning optimisation. The architecture computes distances between anchor, positive, and negative embeddings, calculating margin-based loss components before executing backpropagation and network weight updates.}
+    \label{fig:contrastive_loss}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth,height=0.5\textheight,keepaspectratio]{\detokenize{figures/Dataset Triplet Generation.png}}
+    \caption{Process flow diagram detailing the triplet generation pipeline for model training. The architecture dictates a three-phase execution encompassing dataset initialisation, triplet selection with enforced negative label mismatching, and terminal image processing prior to tensor extraction.}
+    \label{fig:dataset_triplet_generation}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth,height=0.82\textheight,keepaspectratio]{\detokenize{figures/Training Loop.png}}
+    \caption{Process flow diagram illustrating the neural network training loop. The architecture details the sequential execution of batch-level operations encompassing triplet loading, forward pass embedding generation, contrastive loss calculation, gradient backpropagation, and terminal epoch metric tracking.}
+    \label{fig:training_loop}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth,height=0.82\textheight,keepaspectratio]{\detokenize{figures/Validation Loop.png}}
+    \caption{Process flow diagram illustrating the neural network validation loop. The architecture details the sequential execution of evaluation operations encompassing triplet loading, forward pass embedding generation, contrastive loss calculation, and terminal epoch metric tracking, with gradient backpropagation strictly disabled.}
+    \label{fig:validation_loop}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth,height=0.82\textheight,keepaspectratio]{\detokenize{figures/Training Run.png}}
+    \caption{Process flow diagram illustrating the model training execution. The architecture dictates the initialisation of the save directory and baseline metrics, the sequential execution of training and validation epochs, and the conditional model checkpointing logic that serialises the network weights upon achieving a new historical minimum validation loss.}
+    \label{fig:training_run}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth,height=0.82\textheight,keepaspectratio]{\detokenize{figures/Evaluation Architecture.png}}
+    \caption{Process flow diagram illustrating the Siamese triplet evaluation architecture. The framework processes positive, anchor, and negative input images in parallel through a weight-shared embedding network to extract normalised feature embeddings, enabling pairwise distance computation and the enforcement of a margin-based contrastive loss decision boundary.}
+    \label{fig:evaluation_architecture}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth,height=0.82\textheight,keepaspectratio]{\detokenize{figures/threshold mapping.png}}
+    \caption{Process flow diagram detailing the operational threshold mapping pipeline. The architecture executes a three-stage sequence encompassing data preparation and metric merging, FPR mapping by FaceQnet quality bins, and the terminal calculation of minimum safe operational thresholds based on predefined error limits.}
+    \label{fig:threshold_mapping}
+\end{figure}
 
 \section{End-to-End System Architecture Process Diagram}
 \label{app:system_architecture_code}
@@ -898,6 +990,7 @@ flowchart TB
 
 \section{Image Scoring Pipeline Process Diagram}
 \label{app:image_scoring_pipeline_code}
+
 
 \begin{lstlisting}[caption={Mermaid.js declarative flowchart syntax defining the image scoring architecture. The code couples MTCNN face detection (Stage 1) with FaceQnet quality assessment (Stage 2), modelling the tensor normalisation parameters for bounding box alongside the bypass routing that assigns a zero quality score for detection failures.}, label={fig:app_mermaid_image_scoring_pipeline}]
 ---

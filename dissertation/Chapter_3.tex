@@ -2,151 +2,202 @@
 
 \begin{document}
 \chapter{Research Design}
-This chapter details the research design underpinning the evaluation pipeline proposed in this dissertation. Section 3.1 introduces the evaluation of facial recognition technology within Irish policing and outlines the staged architectural pipeline. Section 3.2 presents the research approach, detailing the rationale for employing image degradations to simulate unconstrained environments rather than relying on uncontrolled real world footage. Sections 3.3 through 3.5 outline the data generation, covering the hardware, environmental, and physical degradation operators applied to the baseline dataset. The technical architecture is then detailed, examining Multi-task Cascaded Convolutional Networks (MTCNN) face detection in Section 3.6, FaceQnet image quality assessment in Section 3.7, and Siamese network identity verification in Section 3.8. Finally, Section 3.9 establishes the legal and regulatory threshold framework, mapping the technical performance metrics directly to operational False Match Rate (FMR) limits.
+This chapter details the research design underpinning the quality-aware, multi-stage verification proposed in this dissertation. Section 3.1 introduces the evaluation of facial recognition technology within Irish policing and outlines the staged architectural pipeline. Section 3.2 presents the research approach, detailing the rationale for employing image degradations to simulate unconstrained environments rather than relying on uncontrolled real world footage. Sections 3.3 through 3.5 outline the data generation, covering the hardware, environmental, and physical degradation operators applied to the baseline dataset. The technical architecture is then detailed, examining MTCNN face detection in Section 3.6, FaceQnet image quality assessment in Section 3.7, and Siamese network identity verification together with the operational evaluation protocol and FMR mapping in Section 3.8
 
 \section{Introduction}
-This research evaluates the reliability of facial recognition technology (FRT) within the context of Irish policing. It examines the extent to which hardware limitations, environmental conditions, and physical obstructions degrade image quality and, consequently, reduce verification accuracy.
+This research evaluates the reliability of FRT within the context of Irish policing. It examines the extent to which hardware limitations, environmental conditions, and physical obstructions degrade image quality and, consequently, reduce verification accuracy.
 
-To investigate these effects, this chapter presents a staged evaluation pipeline. Baseline images undergo synthetic degradation before passing through face detection, image quality assessment, and identiity verification stages. The resulting performance metrics are then evaluated against relevant regulatory requirements. This chapter focuses on the design of the pipeline, Chapter 4 presents the experimental results and their policy implications.
+To investigate these effects, this chapter presents a quality-aware, multi-stage verification pipeline. Baseline images undergo synthetic degradation before passing through face detection, image quality assessment, and identity verification stages. The resulting performance metrics are then evaluated against relevant regulatory requirements. This chapter focuses on the design of the pipeline, Chapter 4 presents the experimental results and their policy implications.
 
-The following sections describe the research design, the rationale for synthetic degradation, and the dataset preparation process. The technical components of the pipeline are then detailed, including MTCNN based face detection, FaceQnet image quality assessment, and Siamese network verification. The chapter concludes by defining the legal and regulatory frameworks used to interpret the findings within an Irish policing context.
+The following sections describe the research design, the rationale for synthetic degradation, and the dataset preparation process. The technical components of the pipeline are then detailed, including MTCNN based face detection, FaceQnet image quality assessment, and Siamese network verification. The chapter concludes by defining the evaluation protocol and operational FMR threshold mapping used to interpret the findings within an Irish policing context.
 
 \section{Design Rationale and Research Approach}
 This study adopts a quantitative experimental approach to evaluate FRT performance. Controlled testing allows specific degradation variables to be isolated and their effects on verification accuracy to be measured. A baseline dataset is subjected to repeatable synthetic degradation functions, enabling a systematic comparison between image quality and verification performance.
 
-The pipeline relies on synthetic degradation simulations rather than real-world footage. This approach provides greater control over the severity and type of degradation applied to each image, allowing performance to be evaluated under consistent and repeatable conditions. By systematically varying the intensity of these degradations, the study can examine how different levels of distortion affect verification accuracy across a range of operational scenarios. Real world imagery introduces uncontrolled variables that can compromise experimental reproducibility. Furthermore, access to operational policing footage presents significant ethical and legal challenges relating to privacy, consent, and data protection requirements \parencite{eu_gdpr_2016}. The AI Advisory Council has similarly noted the difficulties associated with evaluating FRT using uncontrolled image sources, including CCTV and body worn camera (BWC) footage \parencite{AI_council}.
+The pipeline relies on synthetic degradation simulations rather than real-world footage. This approach provides greater control over the severity and type of degradation applied to each image, allowing performance to be evaluated under consistent and repeatable conditions. By systematically varying the intensity of these degradations, the study can examine how different levels of distortion affect verification accuracy across a range of operational scenarios. Real world imagery introduces uncontrolled variables that can compromise experimental reproducibility. Furthermore, access to operational policing footage presents significant ethical and legal challenges relating to privacy, consent, and data protection requirements under the GDPR \parencite{eu_gdpr_2016}. The AI Advisory Council has similarly noted the difficulties associated with evaluating FRT using uncontrolled image sources, including CCTV and BWC footage \parencite{AI_council}.
 
-Rather than deploying a single end to end model, the approach separates face detection, image quality assessment, and identity verification into distinct stages. The pipeline processes these operations sequentially: MTCNN performs face detection, FaceQnet evaluates image quality, and a Siamese neural network handles identity verification. This staged design improves system transparency by allowing performance to be assessed at each individual stage of the pipeline. In the event of a failure, the specific source of the error can be identified more easily. For example, an error may arise because the detection module fails to locate a face, or because the verification network incorrectly classifies the extracted embeddings \parencite{eu_ai_act_2024}. Consequently, a staged architecture provides a clearer understanding of how specific degradations affect overall system performance.
+Rather than deploying a single end to end model, the approach separates face detection, image quality assessment, and identity verification into distinct stages. Conventional FRT systems bundle detection, alignment, and matching into a single pass that outputs a match decision or similarity score \parencite{du2022elements}. When an error occurs, it can be difficult to isolate whether the failure came from missed detection or poor image quality. By contrast, this pipeline processes these operations sequentially: MTCNN performs face detection, FaceQnet evaluates image quality, and a Siamese neural network handles identity verification. This staged design improves system transparency by allowing performance to be assessed at each individual stage of the pipeline. In the event of a failure, the specific source of the error can be identified more easily. For example, an error may arise because the detection module fails to locate a face, or because the verification network incorrectly classifies the extracted embeddings \parencite{eu_ai_act_2024}.
 
-This research evaluates its technical findings against a regulatory framework for image quality and verification performance. The evaluation criteria incorporate requirements drawn from the EU AI Act, the AGS Recording Devices Amendment Bill 2025, and NIST FRVT benchmarks. Performance is assessed against an operational False Match Rate (FMR) threshold of 0.00710 (0.710\%) \parencite{nist_frte_11}. The AI Advisory Council has identified demographic disparities in FRT performance as a significant concern, highlighting the importance of assessing verification accuracy against established operational thresholds \parencite{AI_council}.
+During evaluation, the pipeline stages are separated to isolate each failure mode. MTCNN detects and crops the facial region before passing it to FaceQnet for quality scoring. However, the Siamese verification network receives the full degraded LFW image rather than the MTCNN crop, and the FaceQnet threshold is applied after scoring during operational mapping instead of filtering images. LFW images are already centred so passing the full degraded image allows the verification network to be tested across every condition, including samples that fail MTCNN detection. This separates verification failure from upstream detection failure so that survivorship bias can be measured independently. In an operational policing deployment, a calibrated FaceQnet quality threshold would act as a live upstream gatekeeper before verification.
 
-\section{Proposed Design: FRT Evaluation Pipeline}
-The proposed evaluation framework consists of a multi-stage, modular processing pipeline. This section describes the finalised architecture, from dataset creation and synthetic degradation through to face detection, image quality assessment, identity verification, and operational threshold mapping. Standard FRT systems operate by ingesting a reference image alongside a probe image, detecting the face, and extracting features to determine whether the two images represent the same individual \parencite{FRT2020past}. The proposed evaluation pipeline follows this general data flow while introducing dedicated image quality assessment and operational mapping stages. These additional stages allow the effects of image degradation to be measured and interpreted against relevant regulatory criteria (see Figure~\ref{fig:system_overview}).
+This research evaluates its technical findings against a regulatory framework for image quality and verification performance. The evaluation criteria incorporate requirements drawn from the EU AI Act, the Garda Síochána (Recording Devices) (Amendment) Act 2026, and NIST FRVT benchmarks. Performance is assessed against an operational (FMR) threshold of 0.00710 (0.710\%) \parencite{nist_frte_11}. The AI Advisory Council has identified demographic disparities in FRT performance as a significant concern, highlighting the importance of assessing verification accuracy against established operational thresholds \parencite{AI_council}.
 
-\begin{enumerate}
-\item \textbf{Stage 0 (Synthetic Dataset Generation):} The pipeline begins by applying synthetic degradations to a clean baseline dataset, generating controlled test images across multiple degradation categories and severity levels.
-\item \textbf{Stage 1 (Face Detection):} MTCNN detects and localises facial regions within each image before cropping and padding them into standardised $224 \times 224$ RGB tensors.
-\item \textbf{Stage 2 (Image-Quality Assessment):} FaceQnet evaluates the normalised tensors and produces a biometric quality score ranging from 0.0 to 1.0.
-\item \textbf{Stage 3 (Siamese Identity Verification):} An EfficientNet-B0-based Siamese network processes the anchor and probe images in parallel, extracting L2-normalised 512-dimensional embeddings and calculating the Euclidean distance between them.
-\item \textbf{Stage 4 (Operational Mapping):} The quality scores and verification distance metrics are evaluated against defined operational criteria, including Equal Error Rate (EER) and False Match Rate (FMR) thresholds derived from the NIST framework.
-\end{enumerate}
-
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=\textwidth,height=0.9\textheight,keepaspectratio]{figures/system_overview.png}
-    \caption{Overview of the proposed FRT evaluation pipeline, comprising synthetic dataset generation, MTCNN face detection, FaceQnet image quality assessment, Siamese network identity verification, and operational threshold mapping.}
-    \label{fig:system_overview}
-\end{figure}
-
-\section{Synthetic Degradation Designs}
-To systematically evaluate FRT vulnerabilities, this research defines ten degradation functions across three categories: hardware, environmental, and physical and adversarial degradations. Each function is applied at three severity levels (light, medium, and heavy) to simulate progressive image degradation under realistic operating conditions \parencite{swingler2022suite}.
-
-\subsection{Hardware Degradations}
-\textbf{CCTV (Pixelation):} This function simulates the loss of spatial detail commonly observed in low-resolution and legacy CCTV footage (see Appendix~\ref{app:cctv_pixelation_script}). The degradation is generated by downsampling the image to remove fine facial features before upsampling it back to its original dimensions \parencite{gfg_sampling}. Nearest-neighbour interpolation is applied during the upsampling stage, producing the block like pixel structures typically associated with pixelated imagery \parencite{opencv_resizing}. Severity is controlled by progressively reducing the spatial resolution before reconstruction:
+\section{Proposed Design: Quality-Aware FRT Verification Pipeline}
+The proposed evaluation framework consists of a multi-stage, modular processing pipeline. This section describes the finalised architecture, from dataset creation and synthetic degradation through to face detection, image quality assessment, identity verification, and operational threshold mapping. Standard FRT systems operate by ingesting a reference image alongside a probe image, detecting the face, and extracting features to determine whether the two images represent the same individual \parencite{FRT2020past}. The proposed evaluation pipeline follows this general data flow while introducing dedicated image quality assessment and operational mapping stages. These additional stages allow the effects of image degradation to be measured and interpreted against relevant regulatory criteria (see Figure~\ref{fig:pipeline_arch}).
 
 \begin{itemize}
-    \item \textbf{Light:} Reduces facial resolution to 30\% of the baseline (approximately 27 pixels across the face).
-    \item \textbf{Medium:} Reduces facial resolution to 20\% of the baseline (approximately 18 pixels across the face).
-    \item \textbf{Heavy:} Reduces facial resolution to 10\% of the baseline (approximately 9 pixels across the face).
+    \item \textbf{Stage~0 (Synthetic Dataset Generation):} The pipeline begins by filtering the LFW dataset (13,233 images) at the lower FaceQnet quartile (Q1) to retain 9,923 baseline images, then applying ten synthetic degradation functions across three severity levels to generate 297,690 degraded RGB test images (250 x 250 x 3).
+    \item \textbf{Stage~1 (Face Detection):} MTCNN (P-Net, R-Net, and O-Net cascade) detects and localises the facial region within each image before cropping, padding to a square aspect ratio, and resizing it into a standardised 224 x 224 x 3 RGB tensor. Images with no detected face exit the scoring branch and are logged with a quality score of 0.0.
+    \item \textbf{Stage~2 (Image Quality Assessment and Gatekeeping):} FaceQnet (ResNet-50 backbone with a regression head) evaluates the 224 x 224 x 3 tensors and outputs a biometric quality score $q \in [0.0, 1.0]$. In operational deployment, a quality gatekeeper ($\tau_Q$) rejects samples with $q < \tau_Q$ prior to verification.
+    \item \textbf{Stage~3 (Siamese Identity Verification):} A shared-weight EfficientNet-B0 Siamese encoder processes normalised anchor and probe tensors (3 x 224 x 224) in parallel, extracting L2 normalised 512-dimensional embeddings and calculating the pairwise Euclidean distance for match/non-match classification.
+    \item \textbf{Stage~4 (Operational Mapping):} The quality scores and verification distance metrics are merged and evaluated against defined operational criteria, including EER thresholds and the 0.710\% NIST FMR limit, to derive minimum safe quality thresholds ($\tau_Q$).
 \end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    stage/.style={rectangle, rounded corners=3pt, draw=black!75, thick, minimum width=3.6cm, minimum height=1.35cm, align=center, fill=blue!6, inner sep=5pt},
+    gate/.style={diamond, aspect=2.0, draw=orange!80!black, thick, align=center, fill=orange!10, inner sep=2pt},
+    reject/.style={rectangle, rounded corners=3pt, draw=red!75!black, thick, minimum width=3.1cm, minimum height=0.9cm, align=center, fill=red!8, inner sep=4pt},
+    outbox/.style={rectangle, rounded corners=3pt, draw=purple!70!black, thick, minimum width=3.6cm, minimum height=1.35cm, align=center, fill=purple!8, inner sep=5pt},
+    arrow/.style={-{Stealth[length=2.5mm]}, thick, draw=black!80},
+    rejarrow/.style={-{Stealth[length=2.5mm]}, thick, dashed, draw=red!75!black},
+    lbl/.style={font=\sffamily\scriptsize, align=center, fill=white, inner sep=1.5pt}
+]
+
+% Row 1: Stage 0 -> Stage 1 -> Stage 2
+\node[stage, fill=orange!8] (s0_base) {\textbf{Stage 0: Baseline}\\LFW (13,233) $\rightarrow$ $Q_1$ Filter\\(9,923 clean images)};
+\node[stage, fill=orange!8, right=1.7cm of s0_base] (s0_deg) {\textbf{Degradation Module}\\10 Functions $\times$ 3 Severities\\(297,690 images)};
+\node[stage, fill=yellow!12, right=1.7cm of s0_deg] (s1_mtcnn) {\textbf{Stage 1: MTCNN}\\P-Net $\rightarrow$ R-Net $\rightarrow$ O-Net\\Crop, Pad \& Resize};
+\node[stage, fill=blue!8, right=2.3cm of s1_mtcnn] (s2_fq) {\textbf{Stage 2: FaceQnet}\\ResNet-50 Backbone\\+ Regression Head};
+
+% Middle failure node under Stage 1
+\node[reject, below=1.0cm of s1_mtcnn] (fail_det) {\textbf{Detection Failure}\\Log $q = 0.0$ (No Face)};
+
+% Row 2: Aligned cleanly under Columns 1–4
+\node[stage, fill=green!8, below=1.75cm of fail_det] (s3_siam) {\textbf{Stage 3: Siamese Encoder}\\Twin EfficientNet-B0 (Shared)\\512-d FC + $L_2$ Normalisation};
+\node[stage, fill=green!8] (s3_dist) at (s0_deg |- s3_siam) {\textbf{Verification Decision}\\Euclidean $d = \|v_a - v_p\|_2$\\Match if $d < \tau$};
+\node[outbox] (s4_map) at (s0_base |- s3_siam) {\textbf{Stage 4: Operational Mapping}\\0.05 Bins vs.\ 0.710\% FMR\\Output: Min.\ Safe $\tau_Q$};
+\node[gate] (gate_q) at (s2_fq |- s3_siam) {\textbf{Quality Gate}\\$q \ge \tau_Q$?};
+
+% Quality rejection directly below Quality Gate (keeps figure 4 columns wide)
+\node[reject, below=0.95cm of gate_q] (fail_q) {\textbf{Quality Reject}\\Below $\tau_Q$ (Withhold)};
+
+% Arrows Row 1
+\draw[arrow] (s0_base) -- node[lbl, above=2pt] {$250{\times}250{\times}3$} (s0_deg);
+\draw[arrow] (s0_deg) -- node[lbl, above=2pt] {RGB\\$250{\times}250{\times}3$} (s1_mtcnn);
+\draw[arrow] (s1_mtcnn) -- node[lbl, above=2pt] {Detected\\$224{\times}224{\times}3$} (s2_fq);
+\draw[rejarrow] (s1_mtcnn) -- node[lbl, midway] {No face} (fail_det);
+
+% Arrows Stage 2 -> Gate -> Reject / Stage 3
+\draw[arrow] (s2_fq.south) -- node[lbl, midway] {Score $q \in [0,1]$} (gate_q.north);
+\draw[rejarrow] (gate_q.south) -- node[lbl, midway] {No (Live)} (fail_q.north);
+\draw[arrow] (gate_q.west) --
+    node[lbl, above=2pt] {Pass (Live)\\or Post-hoc}
+    node[lbl, below=2pt] {Probe\\$3{\times}224{\times}224$}
+    (s3_siam.east);
+
+% Arrows Row 2
+\draw[arrow] (s3_siam) -- node[lbl, above=2pt] {$v_a, v_p \in \mathbb{R}^{512}$} (s3_dist);
+\draw[arrow] (s3_dist) -- node[lbl, above=2pt] {FMR / EER} (s4_map);
+
+% Helper coordinates for collision-free routing between Rows 1 and 2
+\path (s0_deg.east) -- (s1_mtcnn.west) coordinate[midway] (mid23);
+\coordinate (anc_y) at ([yshift=-0.55cm]s0_base.south);
+\coordinate (anc_in) at ([xshift=-0.35cm]s3_siam.north);
+\coordinate (anc_turn) at ([yshift=0.45cm]anc_in);
+\coordinate (aud_y) at ([yshift=-0.65cm]fail_det.south);
+
+% Clean anchor feed routed through the Col 2–3 gutter (avoids fail_det)
+\draw[arrow, dotted, draw=black!65]
+    (s0_base.south) -- (anc_y)
+    -- node[lbl, midway] {Clean Anchor ($3{\times}224{\times}224$)} (anc_y -| mid23)
+    -- (anc_turn -| mid23)
+    -- (anc_turn)
+    -- (anc_in);
+
+% Detection failure audit log routed below fail_det to Stage 4
+\draw[rejarrow]
+    (fail_det.south) -- (aud_y)
+    -- node[lbl, pos=0.62] {Audit log ($q = 0.0$)} (aud_y -| s4_map.north)
+    -- (s4_map.north);
+
+\end{tikzpicture}%
+}
+\caption{Modular architecture of the proposed quality-gated facial verification pipeline, showing data flow, tensor dimensions, detection-failure logging, quality gate rejection ($\tau_Q$), and operational mapping against the 0.710\% NIST FMR limit.}
+\label{fig:pipeline_arch}
+\end{figure}
+
+
+\section{Synthetic Degradation Designs}
+To systematically evaluate FRT vulnerabilities, this research defines ten degradation functions across three categories: hardware, environmental, and physical and adversarial degradations. Each function is applied at three severity levels (light, medium, and heavy) to simulate progressive image degradation under realistic operating conditions \parencite{swingler2022suite}. Table \ref{tab:degradation_params} summarises the parameter values and operational justifications for all ten degradation functions. For the three stochastic degradations (ISO noise, rain, and CV Dazzle), random noise and geometric overlays are generated independently per image without a fixed per image seed, so no two images share identical pixel level noise patterns.
+
+\begin{table}[H]
+\centering
+\caption{Summary of the ten synthetic degradation functions, severity parameters, and operational justifications (scripts provided in Appendix~B).}
+\label{tab:degradation_params}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}
+  l
+  >{\RaggedRight\arraybackslash\hspace{0pt}\hsize=0.75\hsize}X
+  >{\RaggedRight\arraybackslash\hspace{0pt}\hsize=0.75\hsize}X
+  >{\RaggedRight\arraybackslash\hspace{0pt}\hsize=1.00\hsize}X
+  >{\RaggedRight\arraybackslash\hspace{0pt}\hsize=1.50\hsize}X
+  l
+@{}}
+\toprule
+\textbf{Category} & \textbf{Degradation} & \textbf{Parameter} & \textbf{Light / Medium / Heavy} & \textbf{Operational Justification} & \textbf{Script} \\
+\midrule
+Hardware & CCTV Pixelation & Resolution scale & 30\% / 20\% / 10\% & DORI bands: Recognise (${\sim}30$~px), Observe (${\sim}20$~px), Detect (${\sim}10$~px) & B.1 \\
+Hardware & Motion Blur & Horizontal kernel & $33{\times}33$ / $53{\times}53$ / $69{\times}69$ & 30~fps BWC (Axon~4, $b = v \cdot t \cdot D$): 1.5, 2.5, 3.6~m/s & B.2 \\
+Hardware & Wide-Angle Lens & Radial coeff.\ ($k$) & 0.15 / 0.35 / 0.60 & BWC barrel distortion from far, mid-range, and close proximity & B.3 \\
+Hardware & Compression & JPEG quality & 50 / 25 / 10 & Cloud backup, local server\slash LTE streaming, and lossy archival storage & B.4 \\
+Hardware & ISO Noise & Gaussian $\sigma$ & 15 / 35 / 65 & Low-light sensor gain: streetlight, dim lane, near darkness & B.5 \\
+\addlinespace[4pt]
+Environmental & Poor Lighting & Brightness ($\alpha$) & 0.60 / 0.30 / 0.10 & Illumination retention: dusk, poorly lit street, rural night & B.6 \\
+Environmental & Rain & Streaks, width (px), $\alpha$ & (150, 1, 0.3) / (400, 1, 0.5) / (800, 2, 0.7) & Progressive rainfall: drizzle, steady rain, heavy downpour & B.7 \\
+\addlinespace[4pt]
+Physical & CV Dazzle & Polygon count & 3 / 6 / 12 shapes & High-contrast adversarial geometric camouflage across facial centre & B.8 \\
+Physical & Illegal Face Mask & Cutout geometry & 3-hole / 1-hole / small eye holes & Balaclava and ski-mask occlusion using fixed LFW coordinates & B.9 \\
+Physical & Legal Face Covering & Mask height & 70\% / 60\% / 50\% & Everyday clothing obstruction covering chin, mouth, or up to eyes & B.10 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Hardware Degradations}
+\textbf{CCTV (Pixelation):} This function simulates the loss of spatial detail commonly observed in low-resolution and legacy CCTV footage (see Appendix~\ref{app:cctv_pixelation_script}). The degradation is generated by downsampling the image to remove fine facial features before upsampling it back to its original dimensions \parencite{gfg_sampling}. Nearest-neighbour interpolation is applied during the upsampling stage, producing the block like pixel structures typically associated with pixelated imagery \parencite{opencv_resizing}.The three downsampling levels align with the Detect, Observe, Recognise, Identify (DORI) CCTV pixel density bands.
 
 \begin{figure}[H]
 \centering \includegraphics[width=0.8\textwidth]{\detokenize{figures/CCTV Degradation (Pixelation).png}} \caption{Simulated CCTV pixelation degradation representing reduced facial resolution.} \label{fig:cctv_pixelation} \end{figure}
 
-\textbf{Motion (Blur):} This function simulates motion blur caused by movement during camera exposure (see Appendix~\ref{app:bwc_motion_blur}). The degradation is generated using OpenCV 2D convolution filtering \parencite{opencv_filtering}. A motion blur kernel is created by generating a zero matrix of the required dimensions and drawing a horizontal line through its centre to define the direction of movement \parencite{numpy_zeros} \parencite{gfg_motion_blur}. Different kernel sizes are used to simulate increasing levels of subject or camera motion.
-
-\begin{itemize}
-\item \textbf{Light:} Simulates a walking pace using a kernel size of $33 \times 33$.
-\item \textbf{Medium:} Simulates a jogging pace using a kernel size of $53 \times 53$.
-\item \textbf{Heavy:} Simulates a sprinting pace using a kernel size of $69 \times 69$.
-\end{itemize}
+\textbf{Motion (Blur):} This function simulates motion blur caused by movement during camera exposure (see Appendix~\ref{app:bwc_motion_blur}). The degradation is generated using OpenCV 2D convolution filtering \parencite{opencv_filtering}. A motion blur kernel is created by generating a zero matrix of the required dimensions and drawing a horizontal line through its centre to define the direction of movement \parencite{numpy_zeros} \parencite{gfg_motion_blur}. Kernel sizes are derived from $b = v \cdot t \cdot D$ for a 30 fps body-worn camera (Axon 4) at 562.5 px/m density across walking (1.5 m/s), jogging (2.5 m/s), and sprinting (3.6 m/s) speeds.
 
 \begin{figure}[H]
 \centering \includegraphics[width=0.8\textwidth]{\detokenize{figures/Motion Degradation (Blur).png}} \caption{Simulated motion blur degradation across increasing levels of movement.} \label{fig:motion_blur}
 \end{figure}
 
-\textbf{Wide-Angle Distortion:} BWCs commonly use wide-angle lenses, which introduce radial barrel distortion and can alter facial proportions towards the edges of an image \parencite{police1_bwc_distortions}. To simulate this effect (see Appendix~\ref{app:wide_lens_distortion}), the function generates a coordinate grid using \texttt{np.meshgrid} and normalises it relative to the image centre \parencite{numpy_meshgrid}. A distortion coefficient ($k$) is then applied to produce progressively stronger radial warping. The distorted coordinates are remapped using linear interpolation, while regions extending beyond the image boundary are filled using constant black borders \parencite{opencv_calibration, opencv_remap}. The severity of the degradation is controlled by varying the distortion coefficient:
-
-\begin{itemize}
-    \item \textbf{Light:} Applies a wide angle distortion using a coefficient of $k = 0.15$.
-    \item \textbf{Medium:} Applies a moderate wide angle distortion using a coefficient of $k = 0.35$.
-    \item \textbf{Heavy:} Applies a severe wide angle distortion using a coefficient of $k = 0.60$.
-\end{itemize}
+\textbf{Wide-Angle Distortion:} BWCs commonly use wide-angle lenses, which introduce radial barrel distortion and can alter facial proportions towards the edges of an image \parencite{police1_bwc_distortions}. To simulate this effect (see Appendix~\ref{app:wide_lens_distortion}), the function generates a coordinate grid using \texttt{np.meshgrid} and normalises it relative to the image centre \parencite{numpy_meshgrid}. A distortion coefficient ($k$) is then applied to produce progressively stronger radial warping. The distorted coordinates are remapped using linear interpolation, while regions extending beyond the image boundary are filled using constant black borders \parencite{opencv_calibration, opencv_remap}.
 
 \begin{figure}[H]
 \centering \includegraphics[width=0.8\textwidth]{\detokenize{figures/Wide Angle Degradation.png}} \caption{Simulated wide angle lens distortion across increasing distortion coefficients.} \label{fig:wide_angle_degradation}
 \end{figure}
 
-\textbf{Compression:} This function simulates compression artefacts introduced by JPEG encoding, where Discrete Cosine Transform (DCT) quantisation reduces image fidelity and removes fine visual detail \parencite{gfg_dct}. To reproduce this effect (see Appendix~\ref{app:compression}), the function encodes each image into a memory buffer using specified JPEG quality settings before decoding it back into a NumPy array. This process approximates the degradation introduced when digital images are stored, transmitted, or repeatedly reprocessed \parencite{opencv_imwrite_flags}. The severity of the degradation is controlled by progressively reducing the JPEG quality parameter:
-
-\begin{itemize}
-    \item \textbf{Light:} JPEG quality set to 50, introducing minor compression artefacts.
-    \item \textbf{Medium:} JPEG quality set to 25, resulting in noticeable loss of detail and increased blocking artefacts.
-    \item \textbf{Heavy:} JPEG quality set to 10, producing severe compression artefacts and substantial loss of spatial information.
-\end{itemize}
+\textbf{Compression:} This function simulates compression artefacts introduced by JPEG encoding, where Discrete Cosine Transform (DCT) quantisation reduces image fidelity and removes fine visual detail \parencite{gfg_dct}. To reproduce this effect (see Appendix~\ref{app:compression}), the function encodes each image into a memory buffer using specified JPEG quality settings before decoding it back into a NumPy array. This process approximates the degradation introduced when digital images are stored, transmitted, or repeatedly reprocessed \parencite{opencv_imwrite_flags}.
 
 \begin{figure}[H]
 \centering \includegraphics[width=0.8\textwidth]{\detokenize{figures/Compression Degradation.png}} \caption{Simulated JPEG compression degradation across decreasing quality settings.} \label{fig:compression_degradation}
 \end{figure}
 
-
-\textbf{ISO Noise:} This function simulates the sensor noise introduced when a camera increases its sensitivity under low-light conditions \parencite{photographylife_noise}. To reproduce this effect (see Appendix~\ref{app:iso_noise}), Gaussian noise is generated using a predefined standard deviation ($\sigma$) and added to the image. The image arrays are first converted to floating-point representations to prevent \texttt{uint8} wrap-around errors during addition. Following noise injection, pixel values are clipped to the valid range of [0, 255] before being cast back to 8-bit integers \parencite{gfg_noise_tolerance}. The severity of the degradation is controlled by varying the standard deviation of the noise distribution:
-
-\begin{itemize}
-    \item \textbf{Light:} Applies a standard deviation of $\sigma = 15$, introducing low levels of sensor noise.
-    \item \textbf{Medium:} Applies a standard deviation of $\sigma = 35$, producing moderate image grain typical of low light conditions.
-    \item \textbf{Heavy:} Applies a standard deviation of $\sigma = 65$, generating substantial visible noise.
-\end{itemize}
+\textbf{ISO Noise:} This function simulates the sensor noise introduced when a camera increases its sensitivity under low-light conditions \parencite{photographylife_noise}. To reproduce this effect (see Appendix~\ref{app:iso_noise}), Gaussian noise is generated using a predefined standard deviation ($\sigma$) and added to the image. The image arrays are first converted to floating-point representations to prevent \texttt{uint8} wrap-around errors during addition. Following noise injection, pixel values are clipped to the valid range of [0, 255] before being cast back to 8-bit integers \parencite{gfg_noise_tolerance}.
 
 \begin{figure}[H]
 \centering \includegraphics[width=0.8\textwidth]{\detokenize{figures/ISO Noise Degradation.png}} \caption{Simulated ISO noise degradation across increasing noise levels.} \label{fig:iso_noise_degradation} \end{figure}
 
 \subsection{Environmental Degradations}
-\textbf{Poor Lighting:} Reduced illumination can significantly degrade the quality of images captured by FRT systems, particularly in low-light environments such as dusk, poorly lit streets, and night time conditions \parencite{bourlai2012evaluating}. To simulate these conditions (see Appendix~\ref{app:poor_lighting}), the function applies a fractional alpha multiplier to uniformly reduce image brightness. OpenCV's linear transformation methods are used to perform the scaling operation while handling value clipping and \texttt{uint8} conversion requirements automatically \parencite{opencv_linear_transform}. The severity of the degradation is controlled by progressively reducing the alpha ($\alpha$) multiplier:
-
-\begin{itemize}
-    \item \textbf{Light:} Retains 60\% of the original illumination ($\alpha = 0.60$), representing dusk or overcast conditions.
-    \item \textbf{Medium:} Retains 30\% of the original illumination ($\alpha = 0.30$), representing a poorly lit environment.
-    \item \textbf{Heavy:} Retains 10\% of the original illumination ($\alpha = 0.10$), representing severe low light conditions.
-\end{itemize}
+\textbf{Poor Lighting:} Reduced illumination can significantly degrade the quality of images captured by FRT systems, particularly in low-light environments such as dusk, poorly lit streets, and night time conditions \parencite{bourlai2012evaluating}. To simulate these conditions (see Appendix~\ref{app:poor_lighting}), the function applies a fractional alpha multiplier to uniformly reduce image brightness. OpenCV's linear transformation methods are used to perform the scaling operation while handling value clipping and \texttt{uint8} conversion requirements automatically \parencite{opencv_linear_transform}.
 
 \begin{figure}[H]
 \centering \includegraphics[width=0.8\textwidth]{\detokenize{figures/Poor Lighting Degradation.png}} \caption{Simulated poor lighting degradation across decreasing illumination levels.} \label{fig:poor_lighting_degradation}
 \end{figure}
 
-\textbf{Rain:} This function simulates rainfall interference caused by water droplets and streaks obscuring the camera lens \parencite{tremblay2020rain}. To reproduce this effect (see Appendix~\ref{app:rain_degradation}), randomised start and end coordinates are generated to create rain streaks across a blank mask. The streaks are then blurred to simulate out of focus droplets before being blended with the original image using weighted addition \parencite{opencv_drawing, opencv_face_beautification}. The severity of the degradation is controlled by varying the number, thickness, and opacity of the simulated rain streaks:
-
-\begin{itemize}
-    \item \textbf{Light:} Generates 150 streaks with a thickness of 1 pixel and an opacity of 0.3.
-    \item \textbf{Medium:} Generates 400 streaks with a thickness of 1 pixel and an opacity of 0.5.
-    \item \textbf{Heavy:} Generates 800 streaks with a thickness of 2 pixels and an opacity of 0.7.
-\end{itemize}
+\textbf{Rain:} This function simulates rainfall interference caused by water droplets and streaks obscuring the camera lens \parencite{tremblay2020rain}. To reproduce this effect (see Appendix~\ref{app:rain_degradation}), randomised start and end coordinates are generated to create rain streaks across a blank mask. The streaks are then blurred to simulate out of focus droplets before being blended with the original image using weighted addition \parencite{opencv_drawing, opencv_face_beautification}.
 
 \begin{figure}[H]
 \centering \includegraphics[width=0.8\textwidth]{\detokenize{figures/Rain Degradation.png}} \caption{Simulated rain degradation across increasing levels of visual obstruction.} \label{fig:rain_degradation}
 \end{figure}
 
 \subsection{Physical and Adversarial Degradations}
-\textbf{CV Dazzle:} This function simulates the CV Dazzle adversarial camouflage technique, which uses high contrast geometric patterns to disrupt facial feature detection and recognition \parencite{harvey_cvdazzle}. To reproduce this effect (see Appendix~\ref{app:mask_degradation}), randomly generated black and white polygons are applied within the central facial region \parencite{opencv_drawing_polygons}. Polygon placement is constrained to ensure overlap with key facial features, while vertex positions are restricted to maintain realistic geometric patterns. The severity of the degradation is controlled by increasing the number of applied shapes:
-
-\begin{itemize}
-    \item \textbf{Light:} Applies 3 geometric shapes.
-    \item \textbf{Medium:} Applies 6 geometric shapes.
-    \item \textbf{Heavy:} Applies 12 geometric shapes.
-\end{itemize}
+\textbf{CV Dazzle:} This function simulates the CV Dazzle adversarial camouflage technique, which uses high contrast geometric patterns to disrupt facial feature detection and recognition \parencite{harvey_cvdazzle}. To reproduce this effect (see Appendix~\ref{app:mask_degradation}), randomly generated black and white polygons are applied within the central facial region \parencite{opencv_drawing_polygons}. Polygon placement is constrained to ensure overlap with key facial features, while vertex positions are restricted to maintain realistic geometric patterns.
 
 \begin{figure}[H]
 \centering \includegraphics[width=0.8\textwidth]{\detokenize{figures/CV Dazzle Degradation.png}} \caption{Simulated CV Dazzle degradation across increasing levels of geometric facial camouflage.} \label{fig:cv_dazzle_degradation}
 \end{figure}
 
-\textbf{Illegal Face Covering:} This function simulates facial obstruction caused by balaclavas and ski masks, which conceal facial features and reduce the amount of biometric information available for recognition. To reproduce this effect (see Appendix~\ref{app:mask_degradation}), predefined facial landmarks corresponding to the eyes, mouth, and brow regions are used to construct synthetic mask overlays. The mask retains selected facial regions while replacing the remaining facial area with a dark grey covering \parencite{opencv_drawing_basic, gfg_opencv_masking}. The severity of the degradation is controlled by varying the proportion of the face that remains visible:
-
-\begin{itemize}
-    \item \textbf{Light:} Applies a three hole mask exposing both eyes and the mouth.
-    \item \textbf{Medium:} Applies a mask with a single opening exposing the upper facial region.
-    \item \textbf{Heavy:} Applies a full face covering exposing only a  region around each eye.
-\end{itemize}
+\textbf{Illegal Face Covering:} This function simulates facial obstruction caused by balaclavas and ski masks, which conceal facial features and reduce the amount of biometric information available for recognition. To reproduce this effect (see Appendix~\ref{app:mask_degradation}), predefined facial landmarks corresponding to the eyes, mouth, and brow regions are used to construct synthetic mask overlays. The mask retains selected facial regions while replacing the remaining facial area with a dark grey covering \parencite{opencv_drawing_basic, gfg_opencv_masking}. This synthetic mask uses hard edged geometric cutouts rather than textured fabric conforming to facial contours. The sharp contrast boundaries around the separate eye and mouth openings in the light setting can disrupt landmark based detectors differently from the single upper face opening in the medium setting. This rendering effect is examined further in Section~4.2.
 
 \begin{figure}[H]
     \centering
@@ -155,13 +206,7 @@ To systematically evaluate FRT vulnerabilities, this research defines ten degrad
     \label{fig:illegal_face_mask_degradation}
 \end{figure}
 
-\textbf{Legal Face Covering:} This function simulates partial facial obstruction caused by everyday clothing items such as scarves and raised jacket collars. These obstructions can conceal key facial features and reduce the amount of biometric information available for verification. To reproduce this effect (see Appendix~\ref{app:legal_face_covering}), a solid rectangular mask is applied from a predefined vertical position to the bottom of the image \parencite{opencv_drawing_basic}. The severity of the degradation is controlled by increasing the proportion of the face that is obscured:
-
-\begin{itemize}
-    \item \textbf{Light:} Obscures the chin, with the mask starting at 70\% of the image height.
-    \item \textbf{Medium:} Obscures the mouth, with the mask starting at 60\% of the image height.
-    \item \textbf{Heavy:} Obscures the lower face up to the eyes, with the mask starting at 50\% of the image height.
-\end{itemize}
+\textbf{Legal Face Covering:} This function simulates partial facial obstruction caused by everyday clothing items such as scarves and raised jacket collars. These obstructions can conceal key facial features and reduce the amount of biometric information available for verification. To reproduce this effect (see Appendix~\ref{app:legal_face_covering}), a solid rectangular mask is applied from a predefined vertical position to the bottom of the image \parencite{opencv_drawing_basic}.
 
 \begin{figure}[H]
     \centering
@@ -172,29 +217,64 @@ To systematically evaluate FRT vulnerabilities, this research defines ten degrad
 
 
 \section{Degraded Dataset Generation}
-An automated input/output (I/O) pipeline applies each degradation function to the baseline dataset. For every generated image, the pipeline preserves the original directory structure while appending the relevant degradation parameters to the filename before saving the processed output \parencite{opencv_imgcodecs}. The resulting dataset is organised using the following hierarchy:
+An automated input/output (I/O) pipeline loads the filtered baseline images via a memory efficient generator (see Appendix A.5) and applies each degradation function to the baseline dataset . For every generated image, the pipeline preserves the original directory structure while appending the relevant degradation parameters to the filename before saving the processed output \parencite{opencv_imgcodecs}. The resulting dataset is organised using the following hierarchy:
 
 $$ \texttt{[degradation\_type]/[severity]/[person\_name]/} $$
 
-To improve reliability during large-scale processing, the pipeline incorporates a checkpoint and recovery mechanism. Before generating a degraded image, the target directory is inspected to determine whether the corresponding output already exists. If the target image has been successfully generated, the current iteration is skipped. This approach allows processing to resume following interruptions without regenerating previously completed outputs. The degradation pipeline therefore produces a structured dataset of synthetic images for subsequent face detection, quality assessment, and verification experiments.
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth]{\detokenize{figures/degraded_image_generation.png}}
-    \caption{Workflow used to generate and store degraded image datasets across all degradation categories and severity levels.}
-    \label{fig:degraded_image_generation}
-\end{figure}
-
-The generated dataset is organised into nested directory structures based on degradation type, severity level, identity, and image file. To support long running execution, the pipeline maintains a master index of generated outputs and performs conditional state recovery checks against persistent cloud storage \parencite{gcp_dr_scenarios}. This mechanism ensures that dataset generation can continue from the last completed state following unexpected interruptions.
+To support long-running execution across persistent cloud storage, the pipeline uses a simple checkpoint-and-recovery mechanism \parencite{gcp_dr_scenarios}. Before processing an image, each stage checks whether the target output already exists on disk and skips completed items. This allows generation and scoring stages to resume after interruptions without duplicating work. Once complete, the degradation pipeline outputs a structured dataset of synthetic images for the face detection, quality assessment, and verification experiments.
 
 \section{Face Detection Stage Design (MTCNN)}
-The face detection phase functions as the initial operational threshold of the pipeline. An MTCNN was selected to locate facial boundaries to align with the reference architecture of FaceQnet \parencite{faceqnet_repo}. Input images are converted from default BGR colour space to RGB before being evaluated by the network \parencite{opencv_color_conversions}. When MTCNN successfully detects a face, the coordinates of the primary bounding box ($[x, y, w, h]$) are extracted \parencite{mtcnn_docs}. The algorithm applies boundary clamping ($\max(0, x), \max(0, y)$) to prevent out of bounds array slicing \parencite{mtcnn_docs}. If the detector fails to identify a face due to degradation, the image triggers an exit condition: processing is terminated, downstream feature extraction is bypassed, and a quality score of 0.0 is assigned. This zero score penalisation reflects a total loss of biometric data, indicating the image would have no operational or legal utility. This exit condition acts as an automated gatekeeper, aligning directly with Section 43C(8) of the AGS (Recording Devices) (Amendment) Bill 2025, which prohibits the use of biometric analysis unless the footage has been reviewed for sufficient reliability \parencite{garda_recording_devices_bill_2025}.
+MTCNN locates faces through a three stage cascaded convolutional architecture operating on an image pyramid built by successively scaling the input image \parencite{zhang2016joint}. In the first stage, the P-Net scans the pyramid using 12 x 12 windows to generate candidate bounding boxes, which are filtered by Non-Maximum Suppression (NMS). In the second stage, surviving candidates are resized to 24 x 24 and passed to the R-Net to reject false positives and refine box coordinates before a second NMS pass. In the final stage, candidates are resized to 48 x 48 and processed by the O-Net to return the final bounding box, confidence score, and five facial landmarks (left eye, right eye, nose, and left and right mouth corners). Each stage is trained using three multi-task loss functions: binary cross-entropy for face/non-face classification, Euclidean loss for bounding-box regression, and Euclidean loss for facial landmark localisation \parencite{zhang2016joint}. This pipeline uses the Python \texttt{mtcnn} implementation with its default configuration: a minimum face size of 20 pixels, an image pyramid scale factor of 0.709, stage classification thresholds of $[0.6, 0.7, 0.7]$ for P-Net, R-Net, and O-Net, and NMS filtering at each stage \parencite{mtcnn_docs}.
+
+The face detection phase functions as the initial operational threshold of the pipeline. An MTCNN was selected to locate facial boundaries to align with the reference architecture of FaceQnet \parencite{faceqnet_repo}. Input images are converted from default BGR colour space to RGB before being evaluated by the network \parencite{opencv_color_conversions}. When MTCNN successfully detects a face, the coordinates of the primary bounding box ($[x, y, w, h]$) are extracted \parencite{mtcnn_docs}. The algorithm applies boundary clamping ($\max(0, x), \max(0, y)$) to prevent out of bounds array slicing \parencite{mtcnn_docs}. 
+
+If the detector fails to identify a face due to degradation, the image triggers an exit condition: processing is terminated, downstream feature extraction is bypassed, and a quality score of 0.0 is assigned. Assigning 0.0 conflates a binary detection failure with a continuous quality score when calculating aggregate means, but it is retained as an explicit operational penalty reflecting a total loss of biometric utility. To avoid masking either effect, Chapter~4 reports MTCNN detection rates (Section~4.2) separately from FaceQnet scores on detected faces alone (Section~4.4) so each stage can be evaluated independently (see Fig\ref{fig:mtcnn_arch}) 
+This exit condition acts as an automated gatekeeper, aligning directly with Section 43C(8) of the Garda Síochána (Recording Devices) (Amendment) Act 2026, which prohibits the use of biometric analysis unless the footage has been reviewed for sufficient reliability \parencite{oireachtas2026garda_act}.
 
 \begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth]{\detokenize{figures/MTCNN_face_detect_diagram.png}}
-    \caption{Process flow diagram illustrating the MTCNN face detection stage. The architecture dictates a conditional execution path where successfully detected bounding boxes are forwarded for evaluation. Detection failures immediately halt processing and return a quality score of 0.0.}
-    \label{fig:mtcnn_face_detect}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    box/.style={rectangle, rounded corners=3pt, draw=black!75, thick, minimum width=3.1cm, minimum height=1.65cm, align=center, fill=yellow!10, inner sep=5pt},
+    io/.style={rectangle, rounded corners=3pt, draw=black!75, thick, minimum width=2.8cm, minimum height=1.65cm, align=center, fill=gray!10, inner sep=5pt},
+    gate/.style={diamond, aspect=1.8, draw=orange!80!black, thick, align=center, fill=orange!10, inner sep=2pt},
+    pass/.style={rectangle, rounded corners=3pt, draw=green!55!black, thick, minimum width=3.4cm, minimum height=1.25cm, align=center, fill=green!8, inner sep=5pt},
+    fail/.style={rectangle, rounded corners=3pt, draw=red!75!black, thick, minimum width=3.2cm, minimum height=1.25cm, align=center, fill=red!8, inner sep=5pt},
+    arrow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!80},
+    rejarrow/.style={-{Stealth[length=2.4mm]}, thick, dashed, draw=red!75!black},
+    lbl/.style={font=\sffamily\scriptsize, align=center, fill=white, inner sep=1.5pt}
+]
+
+% Row 1: Input -> P-Net -> R-Net -> O-Net
+\node[io] (in) {\textbf{Input RGB}\\$250{\times}250{\times}3$\\Image Pyramid\\(scale $= 0.709$)};
+\node[box, right=1.5cm of in] (pnet) {\textbf{Stage 1: P-Net}\\Input: $12{\times}12{\times}3$\\Proposal CNN\\+ BBox Reg.\ + NMS\\(Thresh.\ $= 0.6$)};
+\node[box, right=1.5cm of pnet] (rnet) {\textbf{Stage 2: R-Net}\\Input: $24{\times}24{\times}3$\\Refinement CNN\\+ BBox Reg.\ + NMS\\(Thresh.\ $= 0.7$)};
+\node[box, right=1.5cm of rnet] (onet) {\textbf{Stage 3: O-Net}\\Input: $48{\times}48{\times}3$\\Face Score, BBox\\+ 5 Landmarks + NMS\\(Thresh.\ $= 0.7$)}; % TODO: verify O-Net default (0.7 vs 0.8) in Colab
+
+% Row 2: Decision gate centered below Row 1, branching left (pass) and right (fail)
+\path (pnet.east) -- (rnet.west) coordinate[midway] (mid_pr);
+\coordinate (det_ref) at (mid_pr |- onet.south);
+\coordinate (route_y) at ([yshift=-0.55cm]onet.south);
+
+\node[gate, anchor=north] (det) at ([yshift=-1.15cm]det_ref) {Face\\Detected?};
+\node[pass, left=1.8cm of det] (crop) {\textbf{Crop, Pad \& Resize}\\Clamp $[x,y,w,h]$\\Square Pad $\rightarrow 224{\times}224{\times}3$\\(to FaceQnet)};
+\node[fail, right=1.8cm of det] (zero) {\textbf{Detection Failure}\\Bypass FaceQnet\\Log $q = 0.0$};
+
+% Arrows Row 1
+\draw[arrow] (in) -- (pnet);
+\draw[arrow] (pnet) -- node[lbl, above=2pt] {Candidates} (rnet);
+\draw[arrow] (rnet) -- node[lbl, above=2pt] {Refined} (onet);
+
+% Routing from O-Net to decision gate and outputs
+\draw[arrow] (onet.south) -- (route_y) -- node[lbl, midway] {Detections} (route_y -| det.north) -- (det.north);
+\draw[arrow] (det.west) -- node[lbl, above=2pt] {Yes} (crop.east);
+\draw[rejarrow] (det.east) -- node[lbl, above=2pt] {No} (zero.west);
+
+\end{tikzpicture}%
+}
+\caption{MTCNN three stage cascaded architecture (P-Net, R-Net, and O-Net) showing input window sizes, NMS, multi-task outputs, and pipeline into padding or zero score failure.}
+\label{fig:mtcnn_arch}
 \end{figure}
 
 The MTCNN face detector extracts a bounding box fitted to the facial geometry, which typically results in a rectangular crop. However, the downstream FaceQnet architecture requires a fixed 224 x 224 pixel input dimension \parencite{hernandez2019faceqnet}. Resizing the rectangular crop directly to these square dimensions introduces aspect ratio distortion, artificially warping the facial biometric data (see Figure~\ref{fig:mtcnn_faceqnet_crop}). 
@@ -206,7 +286,7 @@ The MTCNN face detector extracts a bounding box fitted to the facial geometry, w
     \label{fig:mtcnn_faceqnet_crop}
 \end{figure}
 
-To mitigate this distortion, an aspect ratio correction function is applied to the cropped images (see Appendix~\ref{app:mtcnn_padding}). The algorithm calculates the dimensional difference between the height and width of the MTCNN crop. It then utilises OpenCV's \texttt{cv2.copyMakeBorder} function to pad the shorter dimension with evenly distributed black borders \parencite{gfg_copymakeborder}. The resulting square image is subsequently resized to the required 224 x 224 pixel dimensions without introducing geometric stretching. As demonstrated in Figure~\ref{fig:faceqnet_padding_scores}, FaceQnet testing validates this approach, yielding an improvement in the biometric quality score from 0.445 (distorted crop) to 0.461 (padded crop).
+To mitigate this distortion, an aspect ratio correction function is applied to the cropped images (see Appendix~\ref{app:mtcnn_padding}). The algorithm calculates the dimensional difference between the height and width of the MTCNN crop. It then utilises OpenCV's \texttt{cv2.copyMakeBorder} function to pad the shorter dimension with evenly distributed black borders \parencite{gfg_copymakeborder}. The resulting square image is subsequently resized to the required 224 x 224 pixel dimensions without introducing geometric stretching. Figure~\ref{fig:faceqnet_padding_scores} illustrates this design rationale on a single sample image, where preserving facial proportions via padding increases the FaceQnet score from 0.445 (distorted crop) to 0.461 (padded crop). This padding step is adopted as a preprocessing safeguard rather than an empirically validated gain across the full dataset.
 
 \begin{figure}[H]
     \centering
@@ -218,14 +298,46 @@ To mitigate this distortion, an aspect ratio correction function is applied to t
 To manage execution, the pipeline ingests the master index of degraded images and executes a conditional state recovery check against persistent cloud storage \parencite{gcp_dr_scenarios}. If an output is detected, the pending index is filtered against a set of previously processed filenames. This enables execution to resume without duplicating computational workloads. In the absence of existing records, the pipeline initialises from scratch.
 
 \section{Image Quality Assessment Stage Design (FaceQnet)}
-Image quality assessment is executed using a pre-trained FaceQnet deep neural network \parencite{hernandez2019faceqnet}. Initial integration of the legacy HDF5 model weights into modern TensorFlow environments revealed compatibility issues caused by forward slash characters (/) in layer definitions \parencite{tensorflow_versions}. A programmatic patch was implemented using the \texttt{h5py} and \texttt{json} libraries to recursively traverse the configuration structure, replacing all forward slashes with underscore characters without altering the underlying weight arrays \parencite{h5py_quick_start}. Disk reading and preprocessing tasks are parallelised using a \texttt{ThreadPoolExecutor}, initialised with eight concurrent workers \parencite{python_concurrent_futures}. Images are ingested using OpenCV and converted into the RGB colour space for MTCNN compatibility. The MTCNN then evaluates the array to locate a facial bounding box. If the network fails to detect a face, the image bypasses FaceQnet and is assigned a quality score of 0.0. Following a successful face detection, the bounding box coordinates are extracted, and the aspect ratio correction is applied. Successfully processed facial arrays are then stacked into a contiguous 32-bit floating point numPy tensor to reduce inference latency. The continuous quality scores generated by FaceQnet are mapped back to their original batch list positions using a tracked array of successful indices \parencite{python_builtins_zip}. The completed batch data frames are locally cached by appending to a CSV file. To mitigate cloud I/O latency and avoid partial writes, complete overwrite synchronisation of the local file to the persistent Google Drive storage is performed at the end of each batch \parencite{python_shutil_copy}.
+Image quality assessment uses the pre-trained FaceQnet v1 deep neural network \parencite{hernandez2020faceqnet}. Built via transfer learning on a ResNet-50 backbone pre-trained for face recognition (with weights frozen across its 50 layer architecture), FaceQnet replaces the original classification head with a dropout layer ($p = 0.25$), a 32 unit connected layer, and a single linear regression output predicting a quality score [0, 1]. Groundtruth quality labels were taken from 300 subjects in VGGFace2 using ICAO compliance criteria and comparison scores across three face recognisers: FaceNet, DeepSight, and Face Recognition \parencite{hernandez2020faceqnet}.
 
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth,height=0.7\textheight,keepaspectratio]{\detokenize{figures/image_scoring_pipeline.png}}
-    \caption{Process flow diagram of the integrated image scoring pipeline. The architecture couples Stage 1 MTCNN face detection with Stage 2 FaceQnet assessment, detailing the steps for successful detections and the bypass logic that assigns a quality score of 0.0 for detection failures.}
-    \label{fig:image_scoring_pipeline}
+A FaceQnet score represents predicted recognition utility relative to ICAO compliant reference images rather than a calibrated probability of correct verification \parencite{hernandez2020faceqnet}. The model was trained on 224 x 224 MTCNN crops from a narrow reference distribution, unconstrained web images cluster in the mid range (baseline mean 0.44). As documented by \textcite{lopezpaya2023face}, FaceQnet also exhibits demographic and occlusion biases, assigning lower scores to female subjects and individuals wearing glasses. Due to these limitations, FaceQnet scores cannot be interpreted as absolute probabilities and must be mapped to verification error rates.
+
+FaceQnet~v1 was selected over alternative FIQA methods such as FaceQAN because it supports single pass inference across 297,690 images without the iterative adversarial perturbations of FaceQAN \parencite{babnik2022faceqan}, while aligning directly with the 224 x 224 MTCNN preprocessing stage. 
+
+To verify that FaceQnet scores track verification utility for the downstream Siamese network, Chapter 4 evaluates score degradation alongside Siamese error rates and quality to FMR mapping with 95\% confidence intervals. Implementation details for loading the legacy HDF5 weights into modern TensorFlow (patching forward slashes in layer names) and batch checkpointing are documented in Appendices~A.2 and~A.4.
+
+\medskip
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    io/.style={rectangle, rounded corners=3pt, draw=black!75, thick, minimum width=2.5cm, minimum height=1.75cm, align=center, fill=gray!10, inner sep=5pt},
+    frozen/.style={rectangle, rounded corners=3pt, draw=blue!70!black, thick, minimum width=3.3cm, minimum height=1.75cm, align=center, fill=blue!8, inner sep=5pt},
+    head/.style={rectangle, rounded corners=3pt, draw=teal!75!black, thick, minimum width=2.9cm, minimum height=1.75cm, align=center, fill=teal!8, inner sep=5pt},
+    outbox/.style={rectangle, rounded corners=3pt, draw=green!55!black, thick, minimum width=2.6cm, minimum height=1.75cm, align=center, fill=green!8, inner sep=5pt},
+    arrow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!80},
+    lbl/.style={font=\sffamily\scriptsize, align=center, fill=white, inner sep=1.5pt}
+]
+
+\node[io] (in) {\textbf{Padded Crop}\\MTCNN RGB\\$1{\times}224{\times}224{\times}3$\\(\texttt{float32})};
+\node[frozen, right=1.0cm of in] (res) {\textbf{ResNet-50 Backbone}\\50-Layer Architecture\\(VGGFace2 Pre-trained,\\Weights Frozen)};
+\node[head, right=1.6cm of res] (drop) {\textbf{Pooling \& Dropout}\\Global Avg.\ Pooling\\+ Dropout ($p = 0.25$)};
+\node[head, minimum width=3.2cm, right=1.25cm of drop] (fc) {\textbf{Regression Head}\\FC (32 units)\\+ Linear Output\\};
+\node[outbox, right=1.1cm of fc] (out) {\textbf{Quality Score}\\$q \in [0, 1]$\\(Utility)};
+
+\draw[arrow] (in) -- (res);
+\draw[arrow] (res) -- (drop);
+\draw[arrow] (drop) -- (fc);
+\draw[arrow] (fc) -- (out);
+
+\end{tikzpicture}%
+}
+\caption{FaceQnet~v1 architecture showing the frozen ResNet-50 feature extractor, dropout layer, and regression head mapping a 224x224x3 padded MTCNN crop to a scalar quality score $q \in [0, 1]$ \parencite[adapted from][]{hernandez2020faceqnet}.}
+\label{fig:faceqnet_arch}
 \end{figure}
+
 
 Algorithm~\ref{alg:image_scoring} outlines the preprocessing and image scoring routine. Before inference, the facial region is isolated using an MTCNN and padded to a square aspect ratio. This procedure prevents spatial distortion during the subsequent resizing step.
 
@@ -233,7 +345,7 @@ Algorithm~\ref{alg:image_scoring} outlines the preprocessing and image scoring r
 \caption{FaceQnet Image Quality Assessment}
 \label{alg:image_scoring}
 \begin{algorithmic}[1]
-\Require Image path $P$, Face detector $D$, Quality model $M$
+\Require Image path $P$, Face detector $D$, Quality model $M$ (\texttt{FaceQnet\_v1}, expecting $224{\times}224$ \texttt{float32} MTCNN crops)
 \Ensure Quality score $S \in \mathbb{R}$
 
 \Statex
@@ -243,32 +355,32 @@ Algorithm~\ref{alg:image_scoring} outlines the preprocessing and image scoring r
         \State \Return $\text{Null}$
     \EndIf
     \State $img_{RGB} \gets \text{BGRtoRGB}(img)$ \Comment{MTCNN requires RGB colour space}
-    \State $faces \gets D(img_{RGB})$ 
+    \State $faces \gets D(img_{RGB})$
     \If{$|faces| = 0$} \Comment{Operational gatekeeper check}
         \State \Return $0.0$ \Comment{Zero score penalisation for detection failure}
     \EndIf
-    \State $x, y, w, h \gets faces[0].\text{box}$
+    \State $x, y, w, h \gets faces[0].\text{box}$ \Comment{Select primary detection; assumes single-subject LFW portrait}
     \State $x, y \gets \max(0, x), \max(0, y)$ \Comment{Prevent negative indexing from bounding box}
     \State $crop \gets img_{RGB}[y:y+h, x:x+w]$
-    
+
     \State $diff\_h \gets \max(0, w - h)$ \Comment{Calculate vertical padding}
     \State $diff\_w \gets \max(0, h - w)$ \Comment{Calculate horizontal padding}
     \State $top\_pad \gets \lfloor diff\_h / 2 \rfloor$
     \State $bottom\_pad \gets diff\_h - top\_pad$
     \State $left\_pad \gets \lfloor diff\_w / 2 \rfloor$
     \State $right\_pad \gets diff\_w - left\_pad$
-    
+
     \State $square\_crop \gets \text{ConstantPad}(crop, top\_pad, bottom\_pad, left\_pad, right\_pad)$
     \State $resized\_face \gets \text{Resize}(square\_crop, 224, 224)$
-    
-    \State $model\_input \gets \text{ExpandDimensions}(resized\_face, \text{axis}=0)$ \Comment{Add keras batch dimension}
+
+    \State $model\_input \gets \text{ExpandDimensions}(\text{Float32}(resized\_face), \text{axis}=0)$ \Comment{Cast to \texttt{float32} and prepend batch dimension}
     \State $S \gets M.\text{Predict}(model\_input)$
     \State \Return $S$
 \EndProcedure
 \end{algorithmic}
 \end{algorithm}
 
-The procedure initially loads the image and converts it to the RGB colour space required by the face detector. If a face is detected, the bounding box coordinates are extracted and clamped to non negative values to prevent array indexing errors. To preserve the facial aspect ratio, the cropped region is padded with constant zero values (black borders) \parencite{opencv_copymakeborder}. The square crop is then resized to the 224x 224 pixel resolution required by FaceQnet. An artificial batch dimension is prepended to the input tensor to satisfy the model's dimensional requirements, allowing the forward pass to generate the quality score.
+Algorithm~\ref{alg:image_scoring} summarises the inference routine: MTCNN face localisation, aspect-ratio padding, and a single FaceQnet~v1 forward pass (see Appendix~C.2 for the full scoring flowchart). Casting the padded 224 x 224 RGB crop to a float32 tensor matches the input format expected by the pre-trained Keras weights.
 
 
 \subsection{Data Merging and Statistical Analysis}
@@ -292,43 +404,134 @@ To analyse quality scoring across all images, the final phase ingests both the b
     \label{tab:actual_master_scores_sample}
 \end{table}
 
-The master dataframe is grouped by degradation type and severity to calculate sample counts, mean baseline scores, mean degraded scores, mean quality drops, and the standard deviations of the degradation penalties \parencite{pandas_aggregate}. The pipeline calculates the MTCNN operational success rate by dividing the total valid detections by the overall sample size. The analysis is then exported as a summary statistics CSV file.
-
-\begin{table}[H]
-    \centering
-    \resizebox{\textwidth}{!}{
-    \begin{tabular}{llrrrrrr}
-        \hline
-        \textbf{degradation\_type} & \textbf{severity} & \textbf{sample\_size} & \textbf{mean\_baseline} & \textbf{mean\_degraded} & \textbf{mean\_drop} & \textbf{std\_drop} & \textbf{success\_rate (\%)} \\
-        \hline
-        cctv & light & 9923 & 0.443 & 0.404 & 0.039 & 0.053 & 100.00 \\
-        cctv & heavy & 9923 & 0.443 & 0.290 & 0.152 & 0.252 & 58.81 \\
-        cv\_dazzle & medium & 9923 & 0.443 & 0.303 & 0.140 & 0.137 & 88.43 \\
-        illegal\_face\_mask & heavy & 9923 & 0.443 & 0.006 & 0.437 & 0.089 & 1.49 \\
-        iso\_noise & heavy & 9923 & 0.443 & 0.114 & 0.329 & 0.180 & 34.14 \\
-        motion\_blur & medium & 9923 & 0.443 & 0.031 & 0.412 & 0.136 & 7.36 \\
-        poor\_lighting & light & 9923 & 0.443 & 0.457 & -0.014 & 0.046 & 99.99 \\
-        rain & heavy & 9923 & 0.443 & 0.023 & 0.420 & 0.120 & 5.48 \\
-        \hline
-    \end{tabular}
-    }
-    \caption{Statistical analysis summary of FaceQnet quality score degradation and MTCNN detection success rates across a representative subset. Metrics detail the mean reduction from baseline quality scores and face detection rate over baseline samples per degradation.}
-    \label{tab:summary_stats_sample}
-\end{table}
+The master dataframe is grouped by degradation type and severity to calculate sample counts, mean baseline scores, mean degraded scores, mean quality drops, and the standard deviations of the degradation penalties \parencite{pandas_aggregate}. The pipeline calculates the MTCNN operational success rate by dividing the total valid detections by the overall sample size. The analysis is then exported as a summary statistics CSV file. The resulting detection and quality statistics are reported in Sections 4.2–4.4 and Appendices D.1–D.3.
 
 
-\section{Identity Verification Stage Design (Siamese Network)}
-Identity verification is executed through a custom Siamese neural network designed to compute metric distances between pairs of biometric inputs \parencite{ali_siamese_network}. The architecture employs an EfficientNet-B0 backbone instantiated with ImageNet weights, chosen for its compound scaling of network depth, width, and resolution \parencite{tan2019efficientnet}. The terminal classification layer is removed and replaced with a fully connected linear layer projecting extracted feature maps into a 512-dimensional embedding space \parencite{ali_siamese_network}. An $L_2$ normalisation layer is appended to project the embeddings onto a unit hypersphere, ensuring that Euclidean distances correlate directly with cosine similarity \parencite{L2Normalization}.
+\section{Identity Verification Stage Design (Siamese Network Architecture)}
+Identity verification uses a twin branch Siamese neural network built on an EfficientNet-B0 backbone initialised with ImageNet pre-trained weights. EfficientNet-B0 was selected for its low parameter count and fast inference speed across large verification workloads \parencite{tan2019efficientnet}. EfficientNet-B0 trained as a binary classifier on clean LFW images with contrastive metric learning and an upstream quality gatekeeper allows its failure boundary under operational degradation to be measured directly.
+
+As outlined in Section~3.2, the verifier processes pairs of 3 x 224 x 224 ImageNet normalised RGB tensors consisting of a clean reference anchor and a degraded probe image. Both inputs pass through identical EfficientNet-B0 encoders sharing a single set of trainable weights ($\theta$), mapping both images into the same embedding space (see Figure~\ref{fig:siamese_arch}). The original ImageNet classification head is removed and replaced with a fully connected linear projection layer that maps the feature vector to a 512-dimensional embedding space.
+
+To stabilise distance scaling across varying degradations, each 512-dimensional output vector $v$ is $L_2$-normalised onto a unit hypersphere:
+\begin{equation}
+\hat{v} = \frac{v}{\|v\|_2}.
+\label{eq:l2_norm}
+\end{equation}
+
+The distance between an anchor embedding $\hat{v}_a$ and a probe embedding $\hat{v}_p$ is measured using pairwise Euclidean distance:
+\begin{equation}
+d(\hat{v}_a, \hat{v}_p) = \|\hat{v}_a - \hat{v}_p\|_2.
+\label{eq:euclidean_dist}
+\end{equation}
+As both vectors have unit length, $d(\hat{v}_a, \hat{v}_p)$ is bounded within $[0, 2]$ and decreases monotonically with cosine similarity ($d = \sqrt{2(1 - \hat{v}_a^{\top}\hat{v}_p)}$). Normalising vector length means verification scores depend only on angular separation rather than changes in embedding magnitude caused by visual noise.
+
+During training, the shared encoder is optimised with Adam \parencite{pytorch_adam_optimizer} using contrastive loss \parencite{hadsell2006dimensionality} with a margin of $m = 1.5$:
+\begin{equation}
+\mathcal{L}(y, d) = (1 - y)\frac{1}{2}d^2 + y\frac{1}{2}\max(0, m - d)^2,
+\label{eq:contrastive_loss}
+\end{equation}
+where $y = 0$ denotes a genuine (same-identity) pair and $y = 1$ denotes an impostor (different-identity) pair. The loss pulls genuine pairs towards $d = 0$ and pushes impostor pairs apart until their separation reaches the margin $m = 1.5$. During inference, the network outputs $d(\hat{v}_a, \hat{v}_p)$ and classifies a pair as a match when $d < \tau$.
+
 
 \begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth,height=0.9\textheight,keepaspectratio]{\detokenize{figures/Identity Verification Stage.png}}
-    \caption{Process flow diagram illustrating the Siamese identity verification stage. The architecture dictates the parallel processing of anchor and test tensors through a shared EfficientNet-B0 backbone initialised with ImageNet weights, followed by a 512-dimensional linear projection, L2 normalisation onto a unit hypersphere, and terminal pairwise Euclidean distance calculation.}
-    \label{fig:identity_verification_stage}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    io/.style={rectangle, rounded corners=3pt, draw=black!75, thick, minimum width=2.6cm, minimum height=1.6cm, align=center, fill=gray!10, inner sep=5pt},
+    enc/.style={rectangle, rounded corners=3pt, draw=blue!70!black, thick, minimum width=3.3cm, minimum height=1.6cm, align=center, fill=blue!8, inner sep=5pt},
+    proj/.style={rectangle, rounded corners=3pt, draw=teal!75!black, thick, minimum width=2.9cm, minimum height=1.6cm, align=center, fill=teal!8, inner sep=5pt},
+    dist/.style={rectangle, rounded corners=3pt, draw=purple!70!black, thick, minimum width=3.0cm, minimum height=1.6cm, align=center, fill=purple!8, inner sep=5pt},
+    train/.style={rectangle, rounded corners=3pt, draw=orange!80!black, thick, minimum width=3.0cm, minimum height=1.6cm, align=center, fill=orange!10, inner sep=5pt},
+    infer/.style={rectangle, rounded corners=3pt, draw=green!55!black, thick, minimum width=3.0cm, minimum height=1.6cm, align=center, fill=green!8, inner sep=5pt},
+    arrow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!80},
+    share/.style={{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}, thick, dashed, draw=blue!70!black},
+    lbl/.style={font=\sffamily\scriptsize, align=center, fill=white, inner sep=1.5pt}
+]
+
+% Top branch (Anchor)
+\node[io] (anc) {\textbf{Clean Anchor}\\Norm.\ RGB Tensor\\$3{\times}224{\times}224$};
+\node[enc, right=0.95cm of anc] (enc1) {\textbf{EfficientNet-B0}\\Feature Extractor\\(ImageNet Pre-trained)};
+\node[proj, right=1.25cm of enc1] (fc1) {\textbf{Projection Head}\\FC (512-d)\\+ $L_2$ Normalisation}; % TODO: add dropout/activation if present in model definition
+
+% Bottom branch (Probe)
+\node[io, below=1.6cm of anc] (prb) {\textbf{Degraded Probe}\\Norm.\ RGB Tensor\\$3{\times}224{\times}224$};
+\node[enc, right=0.95cm of prb] (enc2) {\textbf{EfficientNet-B0}\\Feature Extractor\\(ImageNet Pre-trained)};
+\node[proj, right=1.25cm of enc2] (fc2) {\textbf{Projection Head}\\FC (512-d)\\+ $L_2$ Normalisation};
+
+% Shared weights indicator
+\draw[share] (enc1.south) -- node[lbl] {\textbf{Shared Weights ($\theta$)}} (enc2.north);
+\draw[share] (fc1.south) -- node[lbl] {\textbf{Shared Weights}} (fc2.north);
+
+% Merge to Euclidean Distance
+\coordinate (mid) at ($(fc1.east)!0.5!(fc2.east)$);
+\node[dist, right=2.0cm of mid] (euclid) {\textbf{Euclidean Distance}\\$d = \|\hat{v}_a - \hat{v}_p\|_2$\\$d \in [0, 2]$};
+
+% Dual outputs (Training vs Inference)
+\node[train, above right=0.0cm and 1.25cm of euclid] (loss) {\textbf{Training Objective}\\Contrastive Loss\\Margin $m = 1.5$};
+\node[infer, below right=0.0cm and 1.25cm of euclid] (dec) {\textbf{Inference Decision}\\Match if $d < \tau$\\(to Stage~4 Mapping)};
+
+% Connecting arrows
+\draw[arrow] (anc) -- (enc1);
+\draw[arrow] (enc1) -- (fc1);
+\draw[arrow] (prb) -- (enc2);
+\draw[arrow] (enc2) -- (fc2);
+
+\draw[arrow] (fc1.east) -- ([yshift=0.35cm]euclid.west);
+\draw[arrow] (fc2.east) -- ([yshift=-0.35cm]euclid.west);
+
+\draw[arrow] (euclid.north) |- (euclid.east |- loss.west) -- node[lbl, above=2pt] {Training} (loss.west);
+\draw[arrow] (euclid.south) |- (euclid.east |- dec.west) -- node[lbl, below=2pt] {Inference} (dec.west);
+
+\end{tikzpicture}%
+}
+\caption{Architecture of the twin branch EfficientNet-B0 Siamese verification network showing shared weights ($\theta$), 512-dimensional $L_2$-normalised embeddings, pairwise Euclidean distance calculation, contrastive loss training ($m = 1.5$), and thresholded verification inference.}
+\label{fig:siamese_arch}
 \end{figure}
 
+
 \subsection{Local Storage Provisioning}
-Model training across the large image datsets directly from Google Drive introduces Input/Output (I/O) bottlenecking \parencite{gcp_dataflow_bottlenecks}. To mitigate the latency constraints, datasets are physically replicated to the local virtual machine Solid State Drive (SSD) environment \parencite{gcp_local_ssd}. Linux shell Find command executes via a subprocess module to extract the file paths of all images into a text file which bypasses slow directory traversal functions \parencite{scientific_python_shell}. A multi-threaded transfer script uses a thread pool executor with 32 maximum workers parses the text file and copies the complete dataset to the local SSD in parallel \parencite{varghese2026accelerating}. This local caching strategy permits the dataloader to read batches at high speed during training, preventing hardware starvation.
+Model training across the large image datasets directly from Google Drive introduces Input/Output (I/O) bottlenecking \parencite{gcp_dataflow_bottlenecks}. To mitigate the latency constraints, datasets are physically replicated to the local virtual machine Solid State Drive (SSD) environment \parencite{gcp_local_ssd}. Linux shell Find command executes via a subprocess module to extract the file paths of all images into a text file which bypasses slow directory traversal functions \parencite{scientific_python_shell}. A multi-threaded transfer script uses a thread pool executor with 32 maximum workers parses the text file and copies the complete dataset to the local SSD in parallel \parencite{varghese2026accelerating}. This local caching strategy permits the dataloader to read batches at high speed during training, preventing hardware starvation.
+
+\subsection{Training Pair Generation and Configuration}
+The PyTorch \texttt{SiameseDataset} class uses a \emph{triplet-sampled, contrastive-loss} setup. Each sample retrieves a clean anchor, a same identity degraded positive, and a different-identity degraded negative. Then splits them into two pairs for pairwise contrastive loss (Equation~\ref{eq:contrastive_loss}). This avoids triplet loss's reliance on hard negatives and enforces absolute distance targets ($d = 0$ and margin $m$) that map directly to a single 1:1 threshold $\tau$.
+
+Each negative image uses the same degradation type and severity as its paired positive. This prevents the encoder from separating impostors using mismatched artefacts and mirrors single source CCTV or BWC footage. Severe shared noise can also pull unrelated identities closer together (examined in Section~4.7).
+
+Per batch, positive and negative losses are computed separately and combined before backpropagation. Weights are updated with Adam \parencite{pytorch_adam_optimizer}, using $m = 1.5$ from the tuning runs in Chapter~4. Table~\ref{tab:siamese_hyperparams} lists the configuration for the final model.
+
+\begin{table}[H]
+\centering
+\caption{Training configuration for Run~4 model.}
+\label{tab:siamese_hyperparams}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Backbone & EfficientNet-B0 (ImageNet pre-trained) \\
+Embedding & 512-d ($L_2$-normalised) \\
+Loss & Pairwise contrastive (triplet-sampled) \\
+Margin ($m$) & 1.5 \\
+Optimiser & Adam \\
+Initial learning rate ($\eta$) & $1.0 \times 10^{-4}$ \\
+Weight decay & $1.0 \times 10^{-5}$ \\
+Augmentation & None ($224{\times}224$ resize + ImageNet norm.) \\
+Batch size & 128 \\
+Epochs & 20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Dataset Splitting and Evaluation Protocol}
+\begin{itemize}
+    \item \textbf{Training (80\%):} 7,938 baseline images paired with light severity images only.
+    \item \textbf{Validation (20\%):} 1,985 baseline images paired with light severity images only, used for convergence monitoring and tuning.
+    \item \textbf{Test:} All 9,923 baseline images as clean anchors against unseen medium and heavy severity images.
+    \item \textbf{Threshold calibration:} EER and the 0.05 width FaceQnet quality to FMR (benchmarked against NIST's 0.710\% FMR ceiling \parencite{grother2022frvt, nist2026frvt}) are fit post hoc on the medium and heavy severity outputs.
+\end{itemize}
+
+Many LFW subjects only have one image, so the 80/20 split was done by image rather than by person, and all 9,923 baseline images are reused as test anchors. Because the model saw 7,938 of those images during training the setup favours the model. The reported error rates and minimum quality scores are therefore a best case result. On completely unseen faces in live policing, errors would likely be the same or higher, and stricter quality cut-offs would likely be needed. Testing on a dataset with multiple images per person and no shared subjects between training and testing is left for future work.
 
 \subsection{Dataset Triplet Generation}
 Network optimisation uses an anchor, positive, and negative triplet framework to train the model to pull matching identities together and push mismatched identities apart \parencite{ali_siamese_network}. 
@@ -340,11 +543,63 @@ Network optimisation uses an anchor, positive, and negative triplet framework to
 \end{itemize}
 
 \begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth,height=0.5\textheight,keepaspectratio]{\detokenize{figures/Dataset Triplet Generation.png}}
-    \caption{Process flow diagram detailing the triplet generation pipeline for model training. The architecture dictates a three-phase execution encompassing dataset initialisation, triplet selection with enforced negative label mismatching, and terminal image processing prior to tensor extraction.}
-    \label{fig:dataset_triplet_generation}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    io/.style={rectangle, rounded corners=3pt, draw=black!75, thick, minimum width=2.6cm, minimum height=1.4cm, align=center, fill=gray!10, inner sep=5pt},
+    init/.style={rectangle, rounded corners=3pt, draw=blue!70!black, thick, minimum width=2.8cm, minimum height=1.4cm, align=center, fill=blue!8, inner sep=5pt},
+    sel/.style={rectangle, rounded corners=3pt, draw=purple!70!black, thick, minimum width=2.8cm, minimum height=1.4cm, align=center, fill=purple!8, inner sep=5pt},
+    dec/.style={diamond, aspect=1.6, draw=orange!80!black, thick, minimum width=2.6cm, minimum height=1.4cm, align=center, fill=orange!10, inner sep=2pt},
+    proc/.style={rectangle, rounded corners=3pt, draw=teal!75!black, thick, minimum width=2.8cm, minimum height=1.4cm, align=center, fill=teal!8, inner sep=5pt},
+    out/.style={rectangle, rounded corners=3pt, draw=green!55!black, thick, minimum width=2.7cm, minimum height=1.4cm, align=center, fill=green!8, inner sep=5pt},
+    phase/.style={rectangle, rounded corners=4pt, draw=black!35, dashed, thick},
+    arrow/.style={-Stealth, thick, draw=black!80},
+    lbl/.style={font=\sffamily\scriptsize, align=center, fill=white, inner sep=1.5pt}
+]
+
+\node[init] (load) {\textbf{Load Data}\\Pandas\\DataFrames};
+\node[init, right=0.85cm of load] (filter) {\textbf{Filter Severity}\\Degraded to\\'light' severity};
+\node[init, right=0.85cm of filter] (group) {\textbf{Group Identities}\\By \texttt{person\_name}\\into dictionary};
+\node[init, right=0.85cm of group] (unique) {\textbf{Identity List}\\Generate list of\\unique identities};
+
+\node[font=\sffamily\scriptsize\bfseries, text=blue!70!black, anchor=south west] (t1) at ([yshift=4pt]load.north west) {PHASE 1: DATASET INITIALISATION};
+
+\draw[arrow] (load) -- (filter);
+\draw[arrow] (filter) -- (group);
+\draw[arrow] (group) -- (unique);
+
+\node[sel, below=1.8cm of load, xshift=-1.9cm] (anchor) {\textbf{Extract Anchor}\\From \texttt{baseline\_df}\\at \texttt{idx}};
+\node[sel, right=0.65cm of anchor] (pos) {\textbf{Positive Sample}\\\texttt{random.choice}\\from Anchor dict};
+\node[sel, right=0.65cm of pos] (neglabel) {\textbf{Negative Label}\\\texttt{random.choice}\\from identities};
+\node[dec, right=0.75cm of neglabel] (match) {\textbf{Label ==}\\Anchor Match?};
+\node[sel, right=0.85cm of match] (neg) {\textbf{Negative Sample}\\\texttt{random.choice}\\from Negative dict};
+\node[io, below=1.4cm of neg] (triplet) {\textbf{Triplet Output}\\$(A, P, N)$ tuple\\for dataset};
+
+\node[font=\sffamily\scriptsize\bfseries, text=purple!70!black, anchor=south west] (t2) at ([yshift=4pt]anchor.north west) {PHASE 2: TRIPLET SELECTION};
+
+\draw[arrow] (unique.south) -- ++(0,-0.55) -| (anchor.north);
+\draw[arrow] (anchor) -- (pos);
+\draw[arrow] (pos) -- (neglabel);
+\draw[arrow] (neglabel) -- (match);
+\draw[arrow] (match) -- node[lbl, above] {No} (neg);
+\draw[arrow] (match.north) -- ++(0,0.35) -| node[lbl, above, pos=0.25] {Yes} (neglabel.north);
+\draw[arrow] (neg) -- (triplet);
+
+\draw[phase, draw=blue!45]
+    ([xshift=-8pt,yshift=-8pt]load.south west) rectangle
+    ([xshift=8pt,yshift=22pt]unique.north east);
+
+\draw[phase, draw=purple!45]
+    ([xshift=-8pt,yshift=-8pt]anchor.south west |- triplet.south) rectangle
+    ([xshift=8pt,yshift=22pt]neg.north east |- anchor.north);
+
+\end{tikzpicture}%
+}
+\caption{Triplet sampling pipeline.The architecture dictates a three-phase execution encompassing dataset initialisation, triplet selection with enforced negative label mismatching, and terminal image processing prior to tensor extraction.}
+\label{fig:triplet_sampling}
 \end{figure}
+
 
 A custom PyTorch dataset class defines the logic for the image triplets \parencite{ali_siamese_network}. To ensure that the network learns underlying facial features rather than learning the degradation, positive samples are exclusively taken from the light severity level during training. A programmatic while loop ensures the randomised negative identity mismatched the anchor identity. By exposing the network to all the different degradation types during triplet generation, the training methodology directly addresses concerns of FRT accuracy from real world operational variations \parencite{AI_council}.
 
@@ -408,11 +663,56 @@ The loss formula measures the Euclidean distance between two embeddings. If the 
 The contrastive loss function calculates the Euclidean distance between two feature embeddings. If the pair constitutes a genuine match ($y_i = 1$), the function attempts to minimise the squared distance. Conversely, if the pair represents an identity mismatch ($y_i = 0$), the network is penalised only if the metric distance falls below the predefined margin (m). During the training loop, the forward pass generates embeddings for the anchor, positive, and negative images simultaneously. To bridge the triplet generation pipeline with the pairwise loss function, the loss is evaluated twice per batch: once for the anchor positive pair and once for the anchor negative pair. These discrete losses are subsequently aggregated prior to the backpropagation step. Finally, the Adam optimiser dynamically adapts the learning rate for each individual parameter, ensuring convergence stability throughout the training phase \parencite{pytorch_adam_optimizer}.
 
 \begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth]{\detokenize{figures/Contrastive Loss.png}}
-    \caption{Process flow diagram illustrating the learning optimisation. The architecture computes distances between anchor, positive, and negative embeddings, calculating margin-based loss components before executing backpropagation and network weight updates.}
-    \label{fig:contrastive_loss}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    emb/.style={rectangle, rounded corners=3pt, draw=purple!70!black, thick, minimum width=2.7cm, minimum height=1.35cm, align=center, fill=purple!8, inner sep=5pt},
+    dist/.style={rectangle, rounded corners=3pt, draw=teal!75!black, thick, minimum width=3.0cm, minimum height=1.55cm, align=center, fill=teal!8, inner sep=5pt},
+    comp/.style={rectangle, rounded corners=3pt, draw=orange!80!black, thick, minimum width=3.4cm, minimum height=2.15cm, align=center, fill=orange!10, inner sep=5pt},
+    agg/.style={rectangle, rounded corners=3pt, draw=orange!80!black, thick, minimum width=2.9cm, minimum height=1.9cm, align=center, fill=orange!10, inner sep=5pt},
+    bprop/.style={rectangle, rounded corners=3pt, draw=blue!70!black, thick, minimum width=3.0cm, minimum height=1.9cm, align=center, fill=blue!8, inner sep=5pt},
+    opt/.style={rectangle, rounded corners=3pt, draw=green!55!black, thick, minimum width=3.0cm, minimum height=1.9cm, align=center, fill=green!8, inner sep=5pt},
+    arrow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!80}
+]
+
+\node[emb] (pos) {\textbf{Positive}\\Embedding};
+\node[emb, below=0.85cm of pos] (anc) {\textbf{Anchor}\\Embedding};
+\node[emb, below=0.85cm of anc] (neg) {\textbf{Negative}\\Embedding};
+
+\coordinate (mid_ap) at ($(pos.east)!0.5!(anc.east)$);
+\node[dist, right=1.15cm of mid_ap] (d_pos) {\textbf{Distance (A, P)}\\$\|\hat{v}_a - \hat{v}_p\|_2$};
+
+\coordinate (mid_an) at ($(anc.east)!0.5!(neg.east)$);
+\node[dist, right=1.15cm of mid_an] (d_neg) {\textbf{Distance (A, N)}\\$\|\hat{v}_a - \hat{v}_n\|_2$};
+
+\node[comp, right=0.95cm of d_pos] (l_pos) {\textbf{Positive Loss}\\$\texttt{is\_match\_label} = 1$\\Minimise $d^2$};
+\node[comp, right=0.95cm of d_neg] (l_neg) {\textbf{Negative Loss}\\$\texttt{is\_match\_label} = 0$\\Penalise $\max(0, m - d)^2$};
+
+\coordinate (mid_l) at ($(l_pos.east)!0.5!(l_neg.east)$);
+\node[agg, right=0.95cm of mid_l] (batch) {\textbf{Mean Batch Loss}\\Combine positive\\\& negative terms};
+
+\node[bprop, right=0.95cm of batch] (back) {\textbf{Backpropagation}\\Compute error\\gradients};
+\node[opt, right=0.95cm of back] (adam) {\textbf{Adam Optimiser}\\Update network\\weights ($\theta$)};
+
+\draw[arrow] (pos.east) -- ([yshift=0.3cm]d_pos.west);
+\draw[arrow] (anc.east) -- ([yshift=-0.3cm]d_pos.west);
+\draw[arrow] (anc.east) -- ([yshift=0.3cm]d_neg.west);
+\draw[arrow] (neg.east) -- ([yshift=-0.35cm]d_neg.west);
+
+\draw[arrow] (d_pos) -- (l_pos);
+\draw[arrow] (d_neg) -- (l_neg);
+\draw[arrow] (l_pos.east) -- ([yshift=0.35cm]batch.west);
+\draw[arrow] (l_neg.east) -- ([yshift=-0.35cm]batch.west);
+\draw[arrow] (batch) -- (back);
+\draw[arrow] (back) -- (adam);
+
+\end{tikzpicture}%
+}
+\caption{Training optimisation pipeline: pairwise Euclidean distances across anchor, positive, and negative embeddings feed positive and negative contrastive loss terms, mean batch aggregation, backpropagation, and Adam weight updates.}
+\label{fig:contrastive_loss}
 \end{figure}
+
 
 Algorithm~\ref{alg:contrastive_loss} details the contrastive loss function utilised to optimise the network weights. It systematically minimises the metric distance for matching identity pairs while ensuring that non matching pairs are separated by at least the predefined boundary threshold ($m$).
 
@@ -449,135 +749,123 @@ Testing is conducted strictly on unseen medium and heavy severity degradations t
 This design directly addresses policy concerns regarding FRT systems that are evaluated exclusively under ideal, controlled conditions \parencite{AI_council}. In Irish policing, AGS cannot predict or control the quality of footage captured by BWCs or legacy CCTV infrastructure. By forcing the model to execute verification under extreme conditions it was never explicitly trained to handle, this evaluation framework provides a transparent, robust assessment of the network's real-world operational viability and algorithmic failure thresholds.
 
 
-\subsection{Training Loop Architecture}
-The training loop processes batches of image triplets (anchor, positive, and negative) to optimise the model weights \parencite{ali_siamese_network}. During the forward pass, the anchor, positive, and negative tensor are transferred to the GPU, where the network extracts the embeddings for all three inputs simultaneously \parencite{nicelycla_siamese_triplet}. Ground truth labels are dynamically generated based on the batch size, assigning $y_i = 1$ for positive pairs and $y_i = 0$ for negative impostor pairs. The custom contrastive loss function evaluates the pairs, and these discrete values are aggregated to compute the total batch loss. The backpropagation step subsequently clears the previous gradients, calculates the new loss derivatives, and updates the network weigghts. The loop concludes by returning the average contrastive loss computed across the entire epoch.
+\subsection{Training Procedure}
+Training and validation run inside a single epoch loop (see Appendix~C for detailed loop flowcharts). In each epoch, the model iterates over batches of the 7,938 training baselines and their light severity degraded images. Each 3 tuple is split into one positive pair and one negative pair, passed through the shared EfficientNet-B0 encoder to produce $L_2$-normalised 512-dimensional embeddings, and scored with pairwise contrastive loss (Equation~\ref{eq:contrastive_loss}).
+
+At the end of each epoch, the encoder switches to evaluation mode (\texttt{model.eval()}) with gradient tracking turned off (\texttt{torch.no\_grad()}) to compute mean contrastive loss across the 1,985 validation baselines and their light severity probes. Validation loss is tracked across all epochs to watch for overfitting, and the weights with the lowest validation loss are saved as the final model.
 
 \begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth,height=0.7\textheight,keepaspectratio]{\detokenize{figures/Training Loop.png}}
-    \caption{Process flow diagram illustrating the neural network training loop. The architecture details the sequential execution of batch-level operations encompassing triplet loading, forward pass embedding generation, contrastive loss calculation, gradient backpropagation, and terminal epoch metric tracking.}
-    \label{fig:training_loop}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    io/.style={rectangle, rounded corners=3pt, draw=black!75, thick, minimum width=2.8cm, minimum height=1.7cm, align=center, fill=gray!10, inner sep=5pt},
+    train/.style={rectangle, rounded corners=3pt, draw=blue!70!black, thick, minimum width=3.1cm, minimum height=1.7cm, align=center, fill=blue!8, inner sep=5pt},
+    val/.style={rectangle, rounded corners=3pt, draw=teal!75!black, thick, minimum width=3.1cm, minimum height=1.7cm, align=center, fill=teal!8, inner sep=5pt},
+    gate/.style={diamond, aspect=1.9, draw=orange!80!black, thick, align=center, fill=orange!10, inner sep=2pt},
+    ckpt/.style={rectangle, rounded corners=3pt, draw=green!55!black, thick, minimum width=3.1cm, minimum height=1.15cm, align=center, fill=green!8, inner sep=5pt},
+    outbox/.style={rectangle, rounded corners=3pt, draw=purple!70!black, thick, minimum width=2.8cm, minimum height=1.7cm, align=center, fill=purple!8, inner sep=5pt},
+    loopbox/.style={rectangle, rounded corners=6pt, draw=black!50, dashed, thick, inner sep=12pt, fill=none},
+    arrow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!80},
+    yesarrow/.style={-{Stealth[length=2.4mm]}, thick, draw=green!55!black},
+    lbl/.style={font=\sffamily\scriptsize, align=center, fill=white, inner sep=1.5pt}
+]
+
+% Left column: Initialisation
+\node[io] (init) {\textbf{Initialisation}\\EfficientNet-B0 ($\theta$)\\Adam\\80/20 Image Split\\(Light Degradations)};
+
+% Row 1 (inside Epoch Loop): Training Phase (L -> R)
+\node[train, right=1.4cm of init] (t1) {\textbf{1. Batch Sampling}\\Train Set (7,938)\\Triplet Sampled\\};
+\node[train, right=1.1cm of t1] (t2) {\textbf{2. Training Forward}\\\texttt{model.train()}\\Unpack\\Shared};
+\node[train, right=1.1cm of t2] (t3) {\textbf{3. Loss \& Update}\\Pairwise Contrastive\\Loss (Eq.~\ref{eq:contrastive_loss})\\Backprop + Adam Step};
+\coordinate (mbret) at ([yshift=0.45cm]t2.north);
+
+% Row 2 (inside Epoch Loop): Validation & Checkpointing (R -> L)
+\node[val, below=1.45cm of t3] (v1) {\textbf{4. Validation Pass}\\\texttt{model.eval()}, \texttt{no\_grad()}\\Val Set (1,985, Light)\\Compute Mean};
+\node[gate] (gate) at (t2 |- v1) {$\mathcal{L}_{\text{val}} < \mathcal{L}_{\text{best}}$?};
+\node[gate] (next_e) at (t1 |- v1) {More\\Epochs?};
+
+% Row 3 (inside Epoch Loop): Checkpoint save
+\node[ckpt, below=1.0cm of gate] (ckpt) {\textbf{Save Best Checkpoint}\\Update $\mathcal{L}_{\text{best}} \gets \mathcal{L}_{\text{val}}$\\{\scriptsize\texttt{siamese model}}};
+
+% Left column bottom: Final Output
+\node[outbox] (final) at (init |- v1) {\textbf{Frozen Model}\\Best Weights Loaded\\(Medium, Heavy)};
+
+% Dashed container for the Epoch Loop
+\node[loopbox, fit=(t1) (t2) (t3) (v1) (gate) (next_e) (ckpt) (mbret), label={[font=\sffamily\footnotesize\bfseries, text=black!70]above:Epoch Loop ($e = 1, \dots, E$)}] (loop) {};
+
+% Arrows
+\draw[arrow] (init) -- (t1);
+\draw[arrow] (t1) -- (t2);
+\draw[arrow] (t2) -- (t3);
+\draw[arrow] (t3.north) |- (mbret) -| (t1.north);
+\node[lbl] at (mbret) {Next batch};
+\draw[arrow] (t3) -- node[lbl] {End of epoch} (v1);
+\draw[arrow] (v1) -- node[lbl, above=2pt] {$\mathcal{L}_{\text{val}}$} (gate);
+\draw[yesarrow] (gate) -- node[lbl, right=2pt] {Yes} (ckpt);
+\draw[arrow] (gate) -- node[lbl, above=2pt] {No} (next_e);
+\draw[arrow] (ckpt.west) -| (next_e.south);
+\draw[arrow] (next_e) -- node[lbl] {Yes ($e \gets e+1$)} (t1);
+\draw[arrow] (next_e) -- node[lbl, above=2pt] {No} (final);
+
+\end{tikzpicture}%
+}
+\caption{Siamese network training and validation procedure showing triplet sampled pairwise contrastive optimisation, epoch validation on light severity degradations, and checkpointing.}
+\label{fig:training_procedure}
 \end{figure}
 
-\subsection{Validation Loop Architecture}
-The validation loop evaluates the model's performance against the unseen 20\% images without updating the underlying weights \parencite{ali_siamese_network}. The forward pass and loss calculations mirror the training logic, by extracting embeddings and computing the combined contrastive loss for the image triplets. As no backpropagation occurres, the loop strictly accumulated the batch errors to return the average validation loss for the epoch \parencite{nicelycla_siamese_triplet}.
+\subsection{Evaluation Protocol}
+Final verification is tested on the unseen medium and heavy severity degradations using the frozen model weights, following the inference branch in Figure~\ref{fig:siamese_arch} (Algorithm~\ref{alg:eval_protocol}). To make impostor pair sampling reproducible across runs, Python's random number generator is fixed with \texttt{random.seed(42)} before pairs are built.
 
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth,height=0.7\textheight,keepaspectratio]{\detokenize{figures/Validation Loop.png}}
-    \caption{Process flow diagram illustrating the neural network validation loop. The architecture details the sequential execution of evaluation operations encompassing triplet loading, forward pass embedding generation, contrastive loss calculation, and terminal epoch metric tracking, with gradient backpropagation strictly disabled.}
-    \label{fig:validation_loop}
-\end{figure}
+For each of the 20 unseen conditions (10 degradations x 2 severities), every clean anchor in the 9,923 image baseline set is paired with one same identity degraded probe (positive) and one randomly chosen different identity degraded probe from the same condition (negative).
+For each pair, the network computes the Euclidean distance $d$ between the two normalised embeddings and logs the groundtruth label, degradation, and FaceQnet score.
 
-\subsection{Training Run Architecture}
-The model training run governs the execution of epochs and ensures persistent model storage. After each epoch, the script evaluates the current validation loss against this historical minimum. If the validation loss decreases, indicating improved generalisation, the current model weights are saved and written directly to the mounted Google Drive storage as a .pt file.
-
-\subsection{Training Run Architecture}
-The training execution script governs the iteration of epochs and manages persistent model storage. After each epoch, the script evaluates the current validation loss against a tracked historical minimum. If the validation loss decreases, indicating improved generalisation, the current model weights are serialised and written directly to the mounted Google Drive storage as a \texttt{.pt} file.
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth,height=0.7\textheight,keepaspectratio]{\detokenize{figures/Training Run.png}}
-    \caption{Process flow diagram illustrating the model training execution. The architecture dictates the initialisation of the save directory and baseline metrics, the sequential execution of training and validation epochs, and the conditional model checkpointing logic that serialises the network weights upon achieving a new historical minimum validation loss.}
-    \label{fig:training_run}
-\end{figure}
-
-
-\subsection{Evaluation Architecture}
-The evaluation architecture exclusively assesses the network against the unseen medium and heavy severity degradations. A custom PyTorch \texttt{Dataset} class pairs the baseline images with the degraded images. Each baseline image is evaluated across two configurations:
-
+Performance is measured using ROC-AUC, EER, FMR, FNMR, and mean Euclidean distance separation. Two threshold points matter for results:
 \begin{itemize}
-    \item \textbf{Positive pair ($y_i = 1$):} The anchor image is paired with a randomly selected medium or heavy severity degraded variant of the same person.
-    \item \textbf{Negative impostor pair ($y_i = 0$):} The anchor image is paired with a randomly selected medium or heavy severity degraded variant of a different person.
+    \item \textbf{Per degradation EER threshold:} Chapter~4 sets a separate threshold for each condition using the test distances. Live policing cannot do this in advance, so these scores are a best case result.
+    \item \textbf{Fixed operating threshold:} In live policing, one fixed threshold must be set beforehand using a separate validation set instead of tuning it for each condition.
 \end{itemize}
 
-A fixed random seed is initialised to guarantee that the randomly generated negative pairs remain mathematically identical across repeated evaluation runs, ensuring reproducibility \parencite{python_random_docs}.
+To show uncertainty around the error rates, Chapter~4 reports 95\% Wilson score confidence intervals for each 0.05-width FaceQnet FMR bin, compared against NIST's 0.710\% FMR ceiling \parencite{grother2022frvt, nist2026frvt}. % 
 
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth,height=0.7\textheight,keepaspectratio]{\detokenize{figures/Evaluation Architecture.png}}
-    \caption{Process flow diagram illustrating the Siamese triplet evaluation architecture. The framework processes positive, anchor, and negative input images in parallel through a weight-shared embedding network to extract normalised feature embeddings, enabling pairwise distance computation and the enforcement of a margin based contrastive loss decision boundary.}
-    \label{fig:evaluation_architecture}
-\end{figure}
-
-Algorithm~\ref{alg:evaluation_protocol} details the test pair generation and the subsequent batched inference loop, which computes the pairwise Euclidean distances required for downstream evaluation and statistical analysis.
 
 \begin{algorithm}[H]
-\caption{Siamese Network Evaluation Protocol}
-\label{alg:evaluation_protocol}
+\caption{Siamese Network Unseen-Degradation Evaluation Protocol}
+\label{alg:eval_protocol}
 \begin{algorithmic}[1]
-\Require Baseline dataset $baseline\_df$, Degraded dataset $degraded\_df$, Trained Model $model$
-\Ensure Evaluation results appended to CSV $output\_csv$
-
-\Statex
-\Procedure{InitialiseTestSet}{$baseline\_df, degraded\_df$}
-    \State $degraded\_df \gets \text{Filter } degraded\_df \text{ for "medium" and "heavy" severities}$
-    \State $degraded\_dict \gets \text{Dictionary grouping records by } person\_name$
-    \State $identities \gets \text{keys}(degraded\_dict)$
-\EndProcedure
-
-\Statex
-\Procedure{GetItem}{$idx$}
-    \State $actual\_idx \gets \lfloor idx / 2 \rfloor$
-    \State $is\_genuine \gets (idx \pmod 2 = 0)$ \Comment{Even index = same person, odd = different}
-    
-    \State $anchor\_path, anchor\_label \gets baseline\_df[actual\_idx]$
-    
-    \If{$is\_genuine$} 
-        \State $test\_record \gets \text{RandomSelect}(degraded\_dict[anchor\_label])$
-        \State $ground\_truth \gets 1$
-    \Else 
-        \State $test\_label \gets \text{RandomSelect}(identities)$
-        \While{$test\_label = anchor\_label$}
-            \State $test\_label \gets \text{RandomSelect}(identities)$
-        \EndWhile
-        \State $test\_record \gets \text{RandomSelect}(degraded\_dict[test\_label])$
-        \State $ground\_truth \gets 0$
-    \EndIf
-    \State \Return $anchor\_path, test\_record, ground\_truth, anchor\_label$
-\EndProcedure
-
-\Statex
-\Procedure{RunEvaluation}{$model, dataloader, output\_csv$}
-    \State $model.\text{eval}()$ \Comment{Freezes batchnorm and dropout layers}
-    \State \text{Disable PyTorch gradient tracking to save RAM}
-    \State \text{Create } $output\_csv \text{ and write headers}$
-    \For{\text{Batch in } $dataloader$}
-        \State $anchor\_img, test\_img \gets \text{Push tensors to GPU}$
-        \State $anchor\_emb \gets model(anchor\_img)$
-        \State $test\_emb \gets model(test\_img)$
-        
-        \State $distances \gets \text{PairwiseDistance}(anchor\_emb, test\_emb, p=2)$
-        \State $distances \gets distances.\text{cpu().numpy()}$ \Comment{Move to CPU for fast CSV writing}
-        
-        \For{$i \gets 0 \text{ to len}(distances)$}
-            \State $\text{Append row } [anchor\_label[i], test\_label[i], ground\_truth[i], \dots, distances[i]] \text{ to } output\_csv$
-        \EndFor
+\Require Frozen Siamese model $M$ (outputs $L_2$-normalised embeddings), baseline anchors $\mathcal{A}$ ($N = 9{,}923$), unseen degraded set $\mathcal{D}$ (medium and heavy; 20 conditions), output file \texttt{output\_csv}
+\Ensure Logged pairwise Euclidean distances and ground-truth labels in \texttt{output\_csv}
+\State Set deterministic seed \texttt{random.seed(42)}
+\State Set model to evaluation mode: $M.\text{eval}()$
+\State Disable gradient tracking (\texttt{torch.no\_grad()})
+\State Write header to \texttt{output\_csv}: \texttt{[anchor\_id, probe\_path, degradation, severity, test\_label, distance]}
+\For{each degradation condition $(c, s)$ in $\mathcal{D}$}
+    \For{each clean anchor $(x_a, \text{id}_a)$ in $\mathcal{A}$}
+        \State Retrieve same-identity probe $x_p \in \mathcal{D}_{(c,s)}$ with $\text{id}_p = \text{id}_a$ \Comment{Genuine pair}
+        \State Set \texttt{test\_label} $\gets 0$ % TODO: confirm 0=genuine, 1=impostor matches eval script
+        \State Compute embeddings $\hat{v}_a \gets M(x_a)$ and $\hat{v}_p \gets M(x_p)$
+        \State Compute distance $d_{\text{pos}} \gets \|\hat{v}_a - \hat{v}_p\|_2$
+        \State Append $[\text{id}_a, \text{path}(x_p), c, s, \texttt{test\_label}, d_{\text{pos}}]$ to \texttt{output\_csv}
+        \State Sample random probe $x_n \in \mathcal{D}_{(c,s)}$ with $\text{id}_n \neq \text{id}_a$ \Comment{Impostor pair}
+        \State Set \texttt{test\_label} $\gets 1$ % TODO: confirm 1=impostor, 0=genuine matches eval script
+        \State Compute embedding $\hat{v}_n \gets M(x_n)$
+        \State Compute distance $d_{\text{neg}} \gets \|\hat{v}_a - \hat{v}_n\|_2$
+        \State Append $[\text{id}_a, \text{path}(x_n), c, s, \texttt{test\_label}, d_{\text{neg}}]$ to \texttt{output\_csv}
     \EndFor
-\EndProcedure
+\EndFor
+\State \Return \texttt{output\_csv}
 \end{algorithmic}
 \end{algorithm}
 
+\subsubsection{Decision Thresholding and Quality Mapping}
+In 1:1 verification, classification uses a decision threshold $\tau$ \parencite{osac2024framework}. A pair is classified as a positive match when the Euclidean distance between embeddings falls below this threshold ($d < \tau$), and as an negative mismatch otherwise. The EER is the point where FAR equals FRR \parencite{mingote2019optimisation}. In 1:1 verification testing, FAR, FMR, and FPR refer to the same impostor false-match rate \parencite{nist_frte_11}, so this thesis uses FMR from here on.
 
-The evaluation pipeline strictly isolates the network from the light severity images use during the training phase. To assemble the evaluation batches, the dataset generator dynamically alternates pair classifications: even batch indices yield positive identity matches ($y_i = 1$), while odd indices trigger a negative mining loop to enforce strict identity divergence ($y_i = 0$). During inference, the network is locked into evaluation mode, freezing batch normalisation statistics and disabling dropout layers to guarantee deterministic outputs. Gradient computation is globally disabled to minimise VRAM overhead during the sequential forward passes. Following the extraction of the 512-dimensional feature embeddings, pairwise Euclidean distances are computed between the anchor and test vectors. These scalar distance metrics, alongside their corresponding degradation metadata, are continuously offloaded to persistent storage to prevent memory saturation and preserve the raw outputs for downstream thresholding and statistical analysis.
+To link image quality to error rates, evaluated negative pairs are matched with their FaceQnet scores and grouped into 0.05 width bins across the active score range (0.25-0.65). Each bin's FMR is compared against the 0.710\% worst-case demographic FMR cited from NIST FRTE \parencite{nist_frte_11, AI_council}. 
 
-\section{Legal and Regulatory Threshold Framework Design}
-To operationalise the metrics for policy requirements, a translation framework was established to map the Euclidean distance outputs and FaceQnet quality scores directly to operational error rates. In biometric identity verification, system performance is dictated by the operational decision threshold ($\tau$) \parencite{osac2024framework}. If the computed Euclidean distance between two embeddings falls below this predefined threshold ($d_i < \tau$), the pair is classified as a genuine match; otherwise, it is classified as an impostor mismatch. 
-
-The Equal Error Rate (EER) is the specific threshold boundary where the False Acceptance Rate (FAR) strictly equals the False Rejection Rate (FRR) and is determined for each degradation condition on the validation set, providing an baseline decision boundary \parencite{mingote2019optimisation}. In formal biometric testing, the FAR corresponds to the False Match Rate (FMR) or False Positive Rate (FPR), explicitly measuring the frequency with which two different individuals are incorrectly identified as the same person \parencite{nist_frte_11}.
-
-External reference thresholds are incorporated from the National Institute of Standards and Technology (NIST) Facial Recognition Technology Evaluation (FRTE) \parencite{nist2026frvt}. The AI Advisory Council highlighted that while algorithms may report high accuracy on controlled datasets, significant demographic disparities persist under realworld conditions \parencite{AI_council}. Using a Croke Park stadium scenario (82,300 capacity), the Council demonstrates that a False Match Rate (FMR) of 0.00012 (0.012\%) for European males results in approximately 10 false matches, whereas an FMR of 0.00710 (0.710\%) for West African females yields approximately 584 false matches \parencite{AI_council}. 
-
-To ensure robust ethical compliance, the mapping pipeline adopts this 0.710\% worst-case FMR limit as the strict regulatory threshold. To establish actionable operational guidance for AGS, evaluated negative pairs are binned into 0.05 FaceQnet score intervals. By executing this evaluation across the full master dataset of approximately 300,000 images, the pipeline guarantees sufficient statistical density within each bin to accurately determine the exact image quality boundary at which the False Positive Rate (FPR) breaches this 0.710\% threshold.
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.8\textwidth,height=0.7\textheight,keepaspectratio]{\detokenize{figures/threshold mapping.png}}
-    \caption{Process flow diagram detailing the operational threshold mapping pipeline. The architecture executes a three stage sequence encompassing data preparation and metric merging, FPR mapping by FaceQnet quality bins, and the terminal calculation of minimum safe operational thresholds based on predefined error limits.}
-    \label{fig:threshold_mapping}
-\end{figure}
-
-This mapping provides a technical basis for evaluating compliance with Article 15 of the EU AI Act, which mandates that high risk AI systems achieve appropriate levels of accuracy and resilience throughout their lifecycle \parencite{eu_ai_act_2024}. It also addresses the sufficient reliability requirement under the AGS (Recording Devices)
-(Amendment) Bill 2025, Section 43C(8), which demonstrates the necessity of an image quality gatekeeper before footage is used for FRT matching \parencite{garda_recording_devices_bill_2025}. This framework provides a structured comparison against published benchmarks and does not constitute a formal legal finding of compliance. 
+Two caveats apply to this comparison:
+\begin{enumerate}
+    \item \textbf{Benchmark transferability:} The 0.710\% figure comes from one commercial algorithm (\texttt{cloudwalk\_mt\_007}) tested at its own operating threshold. It is not directly comparable to an EfficientNet-B0 verifier set to its EER threshold, because any EER above 0.710\% forces the overall FMR above that ceiling too. The 0.710\% line is used here only as a policy reference ceiling to test quality bin gatekeeping. In live AGS use, $\tau$ would instead be fixed to a target FMR on separate validation data.
+    \item \textbf{Bin sample size and uncertainty:} Although the full degraded dataset contains 297,690 images, splitting negative pairs by degradation and 0.05 width FaceQnet bin leaves small counts in the outer bins. Empirical error rates are reported alongside each bin's raw negative-pair count ($N$) so small tail bins (e.g., $N \le 7$) can be identified directly and interpreted with caution.
+\end{enumerate}
 
 \end{document}

@@ -37,7 +37,6 @@
 \usepackage[toc,page]{appendix}
 \usepackage{pdfpages}
 \usepackage{mathrsfs}
-% \usepackage{etaremune} % (optional) reverse-enumerate lists; comment out if not installed
 \usepackage{bm}
 \usepackage{alphalph}
 \usepackage{sansmath}
@@ -46,12 +45,13 @@
 \usepackage{mdframed}
 \usepackage{tikz}
 \usepackage{tikz-3dplot}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds}
 \usepackage{stmaryrd}
 \usepackage{float}
-% (removed duplicates: booktabs and subcaption already loaded above)
 \usepackage{longtable}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
+\usepackage{ragged2e}
 \raggedbottom
 \usepackage[section]{placeins}
 \renewcommand{\topfraction}{0.9}        % Allow top 90% of page to be images
@@ -59,8 +59,6 @@
 \renewcommand{\floatpagefraction}{0.8}  % Require a page to be 80% full before making it 
 \renewcommand{\textfraction}{0.1}       % Allow pages to have as little as 10% text
 
-%% Fix line breaks for long citations
-% \usepackage{breakcites} % (usually for natbib; can clash with biblatex and may be unavailable)
 \usepackage{siunitx}
 \usepackage{lipsum}
 \renewcommand{\epsilon}{\varepsilon}
@@ -118,23 +116,23 @@
     
     \fontsize{14}{32} \selectfont
 
-    \textbf{\Huge Evaluation of Facial Recognition in Irish Policing Using MTCNN, FaceQnet, and Siamese Networks}
+    \textbf{\Huge Gatekeeping Facial Recognition in Irish Policing: A Quality-Aware Multi-Stage Pipeline with Auditable Reliability Thresholds}
     \vspace{35pt}
     
     A dissertation submitted \\
     by\\
-    \vspace{15pt}
+    \vspace{10pt}
     
     {\huge Jamie Buckett}\\
     \vspace{10pt}
     
      in partial fulfilment of the requirements for the degree of\\ Master of Science in Computing in Big Data Analytics and Artificial Intelligence
-    \vspace{35pt}
+    \vspace{30pt}
 
 %        \fontsize{16}{20} \selectfont
     
     Supervisor: Dr. Shagufta Henna
-    \vspace{50pt}
+    \vspace{30pt}
     
     \centerline{January 2027}
 \end{center}    
@@ -154,6 +152,10 @@
 I hereby certify that the material, which I now submit for assessment on the program of
 study leading to the award of Master of Science in Computing in Big Data Analytics and Artificial Intelligence, is entirely my own work and has not been taken from the work of others except to the extent that such work has been cited and acknowledged within the text of my own work. No portion of the work contained in this thesis has been submitted in support of an application for another degree or qualification to this or any other institution. I understand that it is my responsibility to ensure that I have adhered to ATU’s rules and regulations.
 
+In accordance with Atlantic Technological University's Academic Integrity Policy \\
+(AQAE022)
+, I declare that generative AI tool (Gemini) was used during the preparation of this study for LaTeX formatting, troubleshooting coding errors, and language and spelling checking. All outputs were reviewed by the author.
+
 I hereby certify that the material on which I have relied on for the purpose of my assessment is not deemed as personal data under the GDPR Regulations. Personal data is any data from living people that can be identified. Any personal data used for the purpose of my assessment has been pseudonymised and the dataset and identifiers are not held by ATU. Alternatively, personal data has been anonymised in line with the Data Protection Commissioners Guidelines on Anonymisation.
 
 I consent to my work being held for the purposes of educational assistance to future students and will be shared on the ATU Donegal (Computing) website (atucomputingdonegal.com) and Research THEA website (https://research.thea.ie/). I understand that documents once uploaded onto the website can be viewed throughout the world and not just in Ireland. Consent can be withdrawn for the publishing of material online by emailing Jade Lyons; Head of Department at jade.lyons@atu.ie to remove items from the ATU Donegal Computing website and by email emailing Denise McCaul; Systems Librarian at
@@ -161,14 +163,9 @@ denise.mccaul@atu.ie to remove items from the Research THEA website. Material wi
 continue to appear in printed formats once published and as websites are public medium,
 ATU cannot guarantee that the material has not been saved or downloaded. 
 
-\vspace{20pt}
 
-\hspace{60pt} Signed: \underline{\hspace{150pt}} 
-
-\hspace{110pt}
-\bigskip
-
-\hspace{70pt} Date: \underline{\hspace{150pt}} 
+\vspace{15pt}
+\noindent Signed: \underline{\hspace{150pt}} \hfill Date: \underline{\hspace{120pt}}
 
 \chapter*{Acknowledgements}
 \addcontentsline{toc}{chapter}{Acknowledgements}
@@ -184,26 +181,28 @@ Finally, to my partner, Niamh, for her endless patience, motivation, and support
 
 \chapter*{Abstract}
 \addcontentsline{toc}{chapter}{Abstract}
-The increasing demand for Facial Recognition Technology (FRT) in law enforcement offers significant investigative capabilities, yet the unconstrained nature of real-world policing environments introduces visual noise that degrades algorithmic accuracy and amplifies demographic bias. Frameworks such as the EU Artificial Intelligence Act and Ireland's Garda Síochána (Recording Devices) (Amendment) Act 2026 designate FRT as high-risk, explicitly prohibiting its use unless the footage is of ``sufficient reliability.'' Despite these statutory mandates, contemporary computer vision literature frequently decouples image quality assessment from biometric verification. Existing approaches rely on curated datasets that guarantee face detection and do not map directly to operational performance metrics. As a result, systems evaluated on limited metrics risk producing discriminatory false matches when deployed in Irish policing environments. 
-
-This dissertation addresses these vulnerabilities by proposing a multi-stage evaluation pipeline to enforce statutory compliance for FRT in Irish policing. The pipeline integrates Multi-Task Cascaded Convolutional Networks (MTCNN) for face detection, FaceQnet quality assessment, and an EfficientNet-B0 Siamese verification network. By evaluating 297,690 images across ten environmental, hardware, and physical degradation functions, the study quantifies algorithmic failure. The findings demonstrate that discarding the initial MTCNN face detection failures introduces survivorship bias, artificially inflating performance metrics. The Siamese network also exhibited a ``fail-unsafe'' dynamic under medium severity visual noise, where shared synthetic degradation caused false matches to surge up to 25.1\%. To mitigate these risks, FaceQnet quality scores were mapped against the National Institute of Standards and Technology (NIST) 0.710\% demographic False Match Rate (FMR) benchmark. The results establish that an automated minimum image quality threshold reduces false positives before feature extraction, providing a mathematically auditable safeguard for high-risk FRT deployment in Irish policing.
+The study evaluates a multi-stage facial recognition pipeline, integrating Multi-task Cascaded Convolutional Networks (MTCNN) for face detection, FaceQnet quality assessment, and an EfficientNet-B0 Siamese verification network. Using 297,690 synthetically degraded Labeled Faces in the Wild (LFW) images across ten environmental, hardware, and physical degradation functions, the study quantifies where detection and verification fail. Initial face detection drops first under heavy motion blur (1.7\%), heavy rain (5.5\%), and illegal face masks (1.4--1.5\% for light and heavy), and discarding those failures introduces survivorship bias that inflates reported quality scores. In verification, Equal Error Rates (EER) reach 10.3\%--16.9\% under medium ISO noise, motion blur, and illegal masks, and exceed 20\% under heavy motion blur, CCTV pixelation, rain, illegal masks, and ISO noise. False Positive Rates (FPR) at $\tau_{\text{EER}}$ reach 25.1\% under heavy illegal face masks and 36.5\% under medium ISO noise, consistent with a ``fail-unsafe'' dynamic under moderate visual noise. Mapping FaceQnet scores against the National Institute of Standards and Technology (NIST) 0.710\% demographic False Match Rate (FMR) ceiling yields minimum quality thresholds between 0.25 and 0.65. As these figures rely on synthetic LFW data and uncalibrated scores, they serve as a technical benchmark rather than a fixed operational cutoff and require calibration on real An Garda Síochána (AGS) footage. Overall, the findings show that an auditable minimum image quality gate can help filter unreliable inputs before feature extraction, supporting oversight for high-risk facial recognition use in Irish policing.
 
 \chapter*{Glossary}
 \addcontentsline{toc}{chapter}{Glossary}
 \begin{description}[align=left, labelwidth=2.5cm, leftmargin=2.8cm, itemsep=0.5ex]
     \item[AGS] An Garda Síochána
+    \item[AI] Artificial Intelligence
     \item[AUC] Area Under the Curve
+    \item[BCE] Binary Cross-Entropy
     \item[BGR] Blue Green Red
-    \item[BWC] Body Worn Camera
+    \item[BWC] Body-Worn Camera
     \item[CCTV] Closed-Circuit Television
+    \item[CI] Confidence Interval
     \item[CNN] Convolutional Neural Network
+    \item[CSV] Comma-Separated Values
     \item[CV] Computer Vision
     \item[DCT] Discrete Cosine Transform
-    \item[DORI] Detect, Observe, Recognise, Identify
+    \item[DORI] Detect, Observe, Recognise, Identify % Hold until Step 7 (Section 3.4)
     \item[EER] Equal Error Rate
     \item[ERC] Error versus Reject Curve
+    \item[EU] European Union
     \item[FAR] False Acceptance Rate
-    \item[FFMC] Functional Fairness Measure Criteria
     \item[FIQA] Face Image Quality Assessment
     \item[FMR] False Match Rate
     \item[FNIR] False Negative Identification Rate
@@ -213,12 +212,22 @@ This dissertation addresses these vulnerabilities by proposing a multi-stage eva
     \item[FRR] False Rejection Rate
     \item[FRT] Facial Recognition Technology
     \item[FRTE] Facial Recognition Technology Evaluation
+    \item[FRVT] Face Recognition Vendor Test
+    \item[FTA] Failure-to-Acquire
+    \item[FTE] Failure-to-Enrol
+    \item[GAN] Generative Adversarial Network
     \item[GARBE] Gini Aggregation Rate for Biometric Equitability
     \item[GDPR] General Data Protection Regulation
-    \item[GPU] Graphical Processing Unit
+    \item[GPU] Graphics Processing Unit
+    \item[Grad-CAM] Gradient-weighted Class Activation Mapping
+    \item[HDF5] Hierarchical Data Format 5
     \item[I/O] Input/Output
-    \item[ICAO] International Civil Aviation Organization
-    \item[IR] Inequity Rate
+    \item[ICAO] International Civil Aviation Organisation
+    \item[IJB-C] IARPA Janus Benchmark-C
+    \item[ISO] International Organisation for Standardisation
+    \item[ISO/IEC] International Organisation for Standardisation / International Electrotechnical Commission
+    \item[JPEG] Joint Photographic Experts Group
+    \item[JSON] JavaScript Object Notation
     \item[LFR] Live Facial Recognition
     \item[LFW] Labeled Faces in the Wild
     \item[MTCNN] Multi-task Cascaded Convolutional Networks
@@ -230,6 +239,7 @@ This dissertation addresses these vulnerabilities by proposing a multi-stage eva
     \item[RFR] Retrospective Facial Recognition
     \item[RGB] Red Green Blue
     \item[ROC] Receiver Operating Characteristic
+    \item[SCface] Surveillance Cameras Face Database
     \item[SGD] Stochastic Gradient Descent
     \item[SROCC] Spearman Rank Order Correlation Coefficient
     \item[SSD] Solid State Drive
