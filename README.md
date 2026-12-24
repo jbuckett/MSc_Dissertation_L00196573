@@ -1,4 +1,4 @@
-# Gatekeeping Facial Recognition in Irish Policing: A Quality-Aware Multi-Stage Pipeline with Auditable Reliability Thresholds
+# Gatekeeping Facial Recognition in Irish Policing: A Quality-Aware Multi-Stage Pipeline with Auditable Reliability Thresholds
 
 
 - **Author:** Jamie Buckett (L00196573)
