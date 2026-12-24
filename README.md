@@ -1,4 +1,5 @@
-# Evaluation of Facial Recognition in Irish Policing Using MTCNN, FaceQnet, and Siamese Networks
+# Gatekeeping Facial Recognition in Irish Policing: A Quality-Aware Multi-Stage Pipeline with Auditable Reliability Thresholds
+
 
 - **Author:** Jamie Buckett (L00196573)
 - **Programme:** MSc in Computing in Big Data Analytics and Artificial Intelligence, Atlantic Technological University (ATU)
